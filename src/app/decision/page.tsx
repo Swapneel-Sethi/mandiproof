@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { findCommodity, getSnapshot, listCommodities, listOrigins, resolveOrigin } from "@/lib/data/repository";
+import { indexMsambByIdentity } from "@/lib/data/msambRepository";
 import { computeDecision, selectCandidates, varietiesFor } from "@/lib/domain/engine";
 import type { FarmerInputs, MarketLocation, QuantityUnit } from "@/lib/domain/types";
 import { formatDate, normaliseUnit, unitToKg } from "@/lib/domain/measures";
@@ -13,6 +14,7 @@ import {
   ExcludedMarkets,
   SectionHeading,
   ComparisonGroups,
+  SourceConflicts,
   WinnerCard,
   WinnerEvidence,
 } from "@/components/DecisionSections";
@@ -150,7 +152,8 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     markets,
   });
 
-  const decision = computeDecision(snapshot, inputs, routes);
+  const msambIndex = indexMsambByIdentity();
+  const decision = computeDecision(snapshot, inputs, routes, msambIndex);
 
   console.info(
     JSON.stringify({
@@ -246,6 +249,8 @@ export default async function DecisionPage({ searchParams }: PageProps) {
       ) : (
         <ComparisonTable decision={decision} />
       )}
+
+      <SourceConflicts decision={decision} />
 
       <CostSpectrum entries={decision.costSpectrum} />
 

@@ -116,3 +116,55 @@ component with a non-null value, and compare with `netRealization.value` (presen
 when complete). That is the whole engine. The contribution breakdown for the runner up
 sums exactly to the difference in net realization, which is asserted in the test suite
 rather than claimed here.
+
+## Source relationship provenance
+
+Each market observation's `pricePerQuintal` measure carries a `sourceStatus` and, when
+more than one source was considered, a `sourceRelationship` detailing how the primary
+OGD observation relates to an independent MSAMB observation.
+
+The relationship records:
+
+- `status` — one of `CORROBORATED`, `SOURCE_CONFLICT`, `SOURCE_SEMANTIC_DIFFERENCE`,
+  `SINGLE_SOURCE`, `UNAVAILABLE`.
+- `primarySource` — the OGD record (name, organization, URL, record identifier,
+  observation date, value, unit, price concept "modal price").
+- `primaryPriceConcept` — the semantic field of the primary value ("modal price").
+- `matchingIdentity` — the identity fields checked: commodity, market, variety, grade,
+  observation date, unit. All must match for any relationship to exist.
+- `corroboratingSource` — the MSAMB record when the same semantic value agrees.
+- `conflictingSource` — the MSAMB record when the same semantic value differs; both
+  values, dates and record identifiers are preserved.
+- `semanticDifference` — the primary and secondary concepts and values when the sources
+  refer to different price concepts (modal vs general); explicitly not a conflict.
+- `eligibleForDefinitiveRanking` — false for `SOURCE_CONFLICT`; the market is shown but
+  cannot be the winner.
+
+Provenance examples:
+
+Corroborated:
+```
+pricePerQuintal  ₹3750 / quintal   OBSERVED
+  source        AGMARKNET modal price, record 1001, observed 2026-12-14, ₹3750
+  sourceStatus  CORROBORATED
+  corroborating MSAMB modal price, record M-1001, ₹3750
+  eligible      true
+```
+
+Conflict:
+```
+pricePerQuintal  ₹3750 / quintal   OBSERVED
+  source        AGMARKNET modal price, record 1001, ₹3750
+  sourceStatus  SOURCE_CONFLICT
+  conflicting   MSAMB modal price, record M-1002, ₹3600
+  eligible      false — not ranked, not a winner
+```
+
+Semantic difference:
+```
+pricePerQuintal  ₹3750 / quintal   OBSERVED
+  source        AGMARKNET modal price, record 1001, ₹3750
+  sourceStatus  SOURCE_SEMANTIC_DIFFERENCE
+  secondary     MSAMB general price, record M-1003, ₹3500
+  note          different price concepts; OGD modal remains the decision price
+```

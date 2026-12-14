@@ -4,7 +4,9 @@
 npm test
 ```
 
-Vitest, one suite, 41 tests, all passing at the time of writing.
+Vitest, one suite, 71 tests, all passing at the time of writing (51 engine tests in
+`tests/engine.test.ts` and 20 source relationship tests in
+`tests/sourceRelationship.test.ts`).
 
 ## Fixtures are real
 
@@ -12,6 +14,11 @@ Vitest, one suite, 41 tests, all passing at the time of writing.
 ingestion pipeline from the government release. No price in the test file is invented.
 Expected values are computed from the same records the application serves, so the tests
 fail if the arithmetic drifts away from the data.
+
+`tests/sourceRelationship.test.ts` uses synthetic fixtures **only inside the test file**
+to exercise the source relationship logic (corroboration, conflict, semantic difference,
+no-match, single source, unavailable). No synthetic value is placed in production data
+(`src/data/`).
 
 Where a route table is needed, distances are derived from the real OpenStreetMap
 coordinates in the snapshot at a declared separation, and the test asserts the arithmetic
@@ -48,6 +55,7 @@ is stated in the test as the input it is.
 | Cost spectrum | null range when a component is absent everywhere, real min, max and spread when present |
 | Cross-variety | no variety selected yields `comparisonStatus: CROSS_VARIETY`, `winner: null`, empty `definitiveRanked`, variety groups visible |
 | Buyer charges | market fee and commission are `BUYER` borne and never reduce farmer net |
+| Source relationship | exact semantic match same value → `CORROBORATED`; same value different value → `SOURCE_CONFLICT`; modal vs general → `SOURCE_SEMANTIC_DIFFERENCE`; different variety/grade/date/market/unit → no match (`SINGLE_SOURCE`); no source → `UNAVAILABLE`; `CORROBORATED` remains eligible; `SOURCE_CONFLICT` excluded from winner but both observations preserved; `SOURCE_SEMANTIC_DIFFERENCE` does not become a conflict; OGD modal remains the decision price |
 | AI degradation | with no Adaption key the interpreter returns a clean failure rather than throwing |
 
 ## What is deliberately not covered
@@ -69,7 +77,7 @@ npm start
 curl "http://localhost:3000/api/decide?commodity=Onion&qty=200&unit=quintal&origin=Nashik&rate=18"
 ```
 
-Check the response by hand: gross equals price times 200 quintal; transport equals distance times 18; hamali and weighing apply per quintal; market fee and commission are buyer borne and not deducted; `net_realization` equals gross minus `known_seller_borne_total` only when complete; cross-variety (no `variety`) returns `winner: null` and empty `definitiveRanked`.
+Check the response by hand: gross equals price times 200 quintal; transport equals distance times 18; hamali and weighing apply per quintal; market fee and commission are buyer borne and not deducted; `net_realization` equals gross minus `known_seller_borne_total` only when complete; cross-variety (no `variety`) returns `winner: null` and empty `definitiveRanked`; every market exposes `sourceStatus` (`SINGLE_SOURCE` in this build since MSAMB is not retrieved) and `eligibleForDefinitiveRanking`.
 
 To confirm no synthetic data:
 

@@ -74,7 +74,23 @@ Point at the JSON: every ranked market, every component, the calculation string,
 ids. Say that the entire recommendation is observable gross value minus the components that
 could be established, sorted, and that a reviewer can do that arithmetic by hand.
 
-## 7. Close (5 seconds)
+## 7. Show source integrity (20 seconds)
+
+On the decision page, look at the "Market comparison" table. Every row carries a source
+status chip:
+
+- "Single source" — only AGMARKNET reported this market (the state in this build).
+- "Corroborated (2 sources)" — MSAMB independently reported the same modal price value.
+- "Different price concepts" — AGMARKNET modal price vs MSAMB general price; shown
+  transparently, not averaged, not treated as a conflict.
+- "Source conflict — not ranked" — same semantic price, different values; both
+  observations are preserved but the market cannot be the definitive winner.
+
+Open `/sources` to see OGD as the primary price source and MSAMB listed as an independent
+corroboration source that is not retrieved in this build. Emphasize: MSAMB never replaces
+OGD, and `general price` is never treated as `modal price`.
+
+## 8. Close (5 seconds)
 
 Real data in. Transparent calculations. Complete market comparison. Source under every
 important number.
@@ -88,6 +104,13 @@ date and the retrieval time. Calling it live would be a lie.
 **Where do the market fees come from?**
 They do not. No verified per APMC schedule is integrated, so they are blank and marked
 unavailable until the farmer enters them. The product does not assume a Maharashtra rate.
+
+**What if AGMARKNET and MSAMB disagree?**
+Both observations are kept. If they report the same semantic price (modal) with different
+values, the market is marked "Source conflict", both values are shown, and it cannot be the
+definitive winner until the discrepancy is resolved. If they report different concepts
+(AGMARKNET modal vs MSAMB general), it is shown as "Different price concepts" — not a
+conflict, not averaged — and AGMARKNET modal remains the decision price.
 
 **What if two markets have the same net?**
 Ties break on shorter road distance, then market name. The rule is in the ranking basis

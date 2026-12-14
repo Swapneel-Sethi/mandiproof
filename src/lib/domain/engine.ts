@@ -26,6 +26,12 @@ import {
   unavailable,
   userProvided,
 } from "./measures";
+import {
+  buildRelationship,
+  findMsambMatch,
+  singleSourceRelationship,
+} from "./sourceRelationship";
+import type { MsambObservation } from "./sourceRelationship";
 import type {
   CalculationStatus,
   ComparisonGroup,
@@ -42,6 +48,7 @@ import type {
   Measure,
   RouteTable,
   Snapshot,
+  SourceStatus,
 } from "./types";
 
 export const COST_LABELS: Record<CostComponentKey, string> = {
@@ -466,6 +473,9 @@ export function computeDecision(
   snapshot: Snapshot,
   inputs: FarmerInputs,
   routes: RouteTable,
+  /** Optional index of MSAMB observations keyed by commodity|market|variety|grade|date|unit.
+   * When absent, every market is SINGLE_SOURCE (OGD only). */
+  msambIndex: Map<string, MsambObservation> = new Map(),
 ): Decision {
   const quantityQuintal = kgToQuintal(inputs.quantityKg);
   const candidates = selectCandidates(snapshot, inputs.commodity, inputs.variety);
@@ -476,6 +486,17 @@ export function computeDecision(
   for (const obs of candidates) {
     const location = snapshot.markets[obs.market];
     const price = priceMeasure(obs, snapshot);
+
+    const msambMatch = findMsambMatch(obs, msambIndex);
+    let relationship =
+      msambMatch ? buildRelationship(obs, obs.modalPrice, msambMatch) : null;
+    if (!relationship) {
+      relationship = singleSourceRelationship(obs, obs.modalPrice);
+    }
+    price.provenance.sourceStatus = relationship.status;
+    if (relationship.conflictingSource) {
+      price.provenance.conflictingSource = relationship.conflictingSource;
+    }
 
     if (!location) {
       excluded.push(
@@ -575,6 +596,9 @@ export function computeDecision(
       varietyComparable: inputs.variety === null || normalise(obs.variety) === normalise(inputs.variety),
       rank: null,
       differenceFromWinner: unavailable("Difference from winner", "INR", "Ranking not yet applied."),
+      sourceStatus: relationship.status,
+      eligibleForDefinitiveRanking: relationship.eligibleForDefinitiveRanking,
+      sourceRelationship: relationship,
     };
 
     if (calculationStatus === "COMPLETE") {
@@ -585,7 +609,9 @@ export function computeDecision(
   }
 
   // Ranking is purely by computed definitive net realization. Only COMPLETE markets
-  // can be ranked. Ties break on shorter distance, then market name.
+  // can be ranked, and only markets eligible for definitive ranking (i.e. not in a
+  // source conflict) can be the winner. Source-conflicted markets are preserved and
+  // shown, but are never ranked as definitive and never the winner.
   completePool.sort((a, b) => {
     const netDiff = (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0);
     if (netDiff !== 0) return netDiff;
@@ -594,6 +620,9 @@ export function computeDecision(
     if (aDist !== bDist) return aDist - bDist;
     return a.market.localeCompare(b.market);
   });
+
+  const eligibleComplete = completePool.filter((r) => r.eligibleForDefinitiveRanking);
+  const ineligibleComplete = completePool.filter((r) => !r.eligibleForDefinitiveRanking);
 
   // Cross-comparison-group comparisons must not produce a single definitive winner.
   const comparisonGroupMap = new Map<string, MarketComparison[]>();
@@ -604,24 +633,43 @@ export function computeDecision(
   }
   const singleGroup = comparisonGroupMap.size === 1;
 
-  const winner = singleGroup ? (completePool[0] ?? null) : null;
-  const runnerUp = singleGroup ? (completePool[1] ?? null) : null;
+  const winner = singleGroup ? (eligibleComplete[0] ?? null) : null;
+  const runnerUp = singleGroup ? (eligibleComplete[1] ?? null) : null;
 
-  // Only rank and compute difference-from-winner within a single comparison group.
-  // Cross-group comparisons have no definitive winner.
+  function differenceFromWinner(row: MarketComparison, winnerRow: MarketComparison): Measure {
+    return derived({
+      label: "Difference from winner",
+      value: roundRupees((row.netRealization!.value ?? 0) - (winnerRow.netRealization!.value ?? 0)),
+      unit: "INR",
+      calculation: `${row.market} net ${roundRupees(row.netRealization!.value ?? 0)} - ${winnerRow.market} net ${roundRupees(
+        winnerRow.netRealization!.value ?? 0,
+      )}`,
+      inputs: [row.netRealization!.id, winnerRow.netRealization!.id],
+      id: `difference:${row.observation.id}`,
+    });
+  }
+
+  // Only rank within a single comparison group, and only eligible markets carry a
+  // definitive rank. Source-conflicted markets keep rank null and are shown after
+  // the ranked markets so the farmer still sees their observed values.
   if (singleGroup && winner) {
-    completePool.forEach((row, index) => {
+    eligibleComplete.forEach((row, index) => {
       row.rank = index + 1;
-      row.differenceFromWinner = derived({
-        label: "Difference from winner",
-        value: roundRupees((row.netRealization!.value ?? 0) - (winner!.netRealization!.value ?? 0)),
-        unit: "INR",
-        calculation: `${row.market} net ${roundRupees(row.netRealization!.value ?? 0)} - ${winner!.market} net ${roundRupees(
-          winner!.netRealization!.value ?? 0,
-        )}`,
-        inputs: [row.netRealization!.id, winner!.netRealization!.id],
-        id: `difference:${row.observation.id}`,
-      });
+      row.differenceFromWinner = differenceFromWinner(row, winner);
+    });
+    ineligibleComplete.forEach((row) => {
+      row.rank = null;
+      row.differenceFromWinner = differenceFromWinner(row, winner);
+    });
+  } else if (singleGroup && !winner && eligibleComplete.length > 0) {
+    // All markets are source-conflicted: none can win, but each is compared to the
+    // best eligible net for direction only.
+    const best = eligibleComplete[0];
+    ineligibleComplete.forEach((row) => {
+      row.rank = null;
+      row.differenceFromWinner = best
+        ? differenceFromWinner(row, best)
+        : unavailable("Difference from winner", "INR", "No eligible winner.");
     });
   }
 
@@ -681,7 +729,7 @@ export function computeDecision(
     definitiveRanked:
       comparisonStatus === "CROSS_VARIETY" || comparisonStatus === "CROSS_GRADE"
         ? []
-        : completePool,
+        : [...eligibleComplete, ...ineligibleComplete],
     partialRanked: partialPool,
     excluded,
     comparisonGroups,
@@ -767,6 +815,9 @@ function emptyComparison(
     varietyComparable: true,
     rank: null,
     differenceFromWinner: unavailable("Difference from winner", "INR", reason),
+    sourceStatus: "SINGLE_SOURCE",
+    eligibleForDefinitiveRanking: true,
+    sourceRelationship: undefined,
   };
 }
 

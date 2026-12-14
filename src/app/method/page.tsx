@@ -62,7 +62,9 @@ export default function MethodPage() {
           <li>
             <strong className="font-medium text-ink">5. Rank.</strong> Markets are sorted
             by net realization. Ties break on shorter distance, then market name. No
-            weight, no adjustment and no override.
+            weight, no adjustment and no override. A market whose price conflicts with an
+            independent source is preserved and shown, but it cannot be the definitive
+            winner.
           </li>
           <li>
             <strong className="font-medium text-ink">6. Explain.</strong> The difference
@@ -114,6 +116,48 @@ export default function MethodPage() {
           kilogram and per quintal keep two decimals. A component that is unavailable is
           excluded from the total and named in the interface, which is why a total can be
           labelled partial.
+        </p>
+      </section>
+
+      <section aria-labelledby="sources" className="mt-10">
+        <h2 id="sources" className="section-title">
+          Source relationship and corroboration
+        </h2>
+        <p className="mt-1 max-w-prose text-body-md text-body">
+          The Government of India OGD / AGMARKNET release is the primary price source.
+          MSAMB (Maharashtra State Agricultural Marketing Board) is an independent
+          corroboration source only. It is not retrieved in this build, so every market is
+          "Single source" until MSAMB ingestion is verified against a live endpoint.
+        </p>
+        <ul className="mt-2 max-w-prose space-y-2 text-body-md text-body">
+          <li>
+            <strong className="text-ink">Same semantic value, same source value →
+            Corroborated.</strong> Both observations are kept; OGD remains the decision
+            price.
+          </li>
+          <li>
+            <strong className="text-ink">Same semantic value, different values → Source
+            conflict.</strong> Both observations are preserved and shown, but the market
+            cannot be the definitive winner. No source is silently preferred.
+          </li>
+          <li>
+            <strong className="text-ink">Different price concepts → Source difference.</strong>
+            AGMARKNET "modal price" and MSAMB "general price" are not the same thing. The
+            difference is shown, not averaged, and AGMARKNET modal remains the decision
+            price.
+          </li>
+          <li>
+            <strong className="text-ink">Only one source → Single source.</strong> No
+            corroboration is claimed.
+          </li>
+          <li>
+            <strong className="text-ink">No source → Unavailable.</strong> Never shown as
+            zero.
+          </li>
+        </ul>
+        <p className="mt-2 max-w-prose text-body-md text-body">
+          Matching requires commodity, market, variety, grade, observation date and unit
+          to agree. Matching on commodity, market and date alone is never enough.
         </p>
       </section>
 

@@ -315,3 +315,37 @@ dash. `NOT_APPLICABLE` renders as "Not applicable".
 - Complete market: "Total seller borne cost", "Farmer net realization".
 - Partial market: "Known seller costs", "Net after known seller costs".
 - Never "Total cost: ₹X" when unknown seller costs remain.
+
+## 16. Source relationship and corroboration
+
+The primary price source is the Government of India OGD / AGMARKNET resource
+(`9ef84268-d588-465a-a308-a864a43d0070`). MSAMB (Maharashtra State Agricultural
+Marketing Board) is an independent corroboration source only. It is **not** retrieved
+in this build, so every observation is `SINGLE_SOURCE` until MSAMB ingestion is
+verified against a live endpoint.
+
+Each market observation carries a `sourceStatus`:
+
+| State | Meaning | Eligible for definitive winner |
+| --- | --- | --- |
+| `SINGLE_SOURCE` | Only OGD is available for this market. | Yes |
+| `CORROBORATED` | MSAMB reports the same semantic price value as OGD. | Yes |
+| `SOURCE_CONFLICT` | Same semantic price, different values; both preserved. | No |
+| `SOURCE_SEMANTIC_DIFFERENCE` | Different price concepts (OGD modal vs MSAMB general); not a conflict. | Yes |
+| `UNAVAILABLE` | No source could be read. | No |
+
+Matching requires all identity fields to agree: commodity, market, variety, grade,
+observation date and unit. Matching on commodity, market and date alone is never
+enough.
+
+AGMARKNET "modal price" and MSAMB "general price" are different price concepts and
+are never collapsed into a generic "price". A modal-vs-general difference is
+`SOURCE_SEMANTIC_DIFFERENCE`, not `SOURCE_CONFLICT`, and the OGD modal observation
+remains the decision price.
+
+A `SOURCE_CONFLICT` market is preserved in the comparison result with both source
+observations visible, but it cannot be the definitive winner and is not ranked. No
+source is silently preferred (not OGD, not MSAMB, not higher, not lower).
+
+OGD remains the primary decision source unless a separate deterministic policy is
+explicitly established and justified.

@@ -144,13 +144,13 @@ measurement stay `UNAVAILABLE` unless the farmer enters them.
 | Purpose | Daily commodity arrivals and prices at APMC markets across Maharashtra; commodity, market committee, variety/grade, quantity, arrivals, minimum price, maximum price, general price |
 | URL | https://msamb.com/ |
 | Licence | Government of Maharashtra |
-| Access method | HTTPS web page; daily price listings published on the MSAMB website |
+| Access method | HTTPS web page; daily price listings published on the MSAMB website. The price page loads through JavaScript after commodity / market committee / district selection; no stable official backend endpoint was verified for automated production retrieval. An ingestion adapter (`scripts/build_msamb_snapshot.py`, not yet wired to a live endpoint) and an explicit snapshot (`src/data/msamb-snapshot.json`) exist alongside the OGD snapshot. |
 | Fields used | commodity, market committee, variety/grade, quantity, arrivals, minimum price, maximum price, general price |
 | Refresh frequency | Daily, as published by APMCs |
 | Data classification | OBSERVED |
-| Reliability notes | Official MSAMB daily price bulletin. Can be used as a corroboration source for Government OGD / AGMARKNET observations when market, commodity, variety/grade, date, and unit match exactly. Price semantics may differ from OGD "modal price" — MSAMB "general price" may not equal OGD "modal price"; treat as SOURCE_SEMANTIC_DIFFERENCE unless verified equivalent. |
-| Failure fallback | Not integrated as a production source; OGD remains the sole price source until corroboration is implemented. |
-| Last verified | 2026-12-14, website accessible and publishing daily prices |
+| Reliability notes | Official MSAMB daily price bulletin. MSAMB "general price" is a different price concept from AGMARKNET "modal price" and is never assumed equivalent. Corroboration requires all identity fields to match: commodity, market, variety/grade, observation date and unit. The source relationship engine (CORROBORATED / SOURCE_CONFLICT / SOURCE_SEMANTIC_DIFFERENCE / SINGLE_SOURCE / UNAVAILABLE) is implemented, but no MSAMB records are retrieved in this build, so no corroboration is claimed and MSAMB never replaces OGD. |
+| Failure fallback | Not retrieved in production; OGD remains the sole price source. MSAMB status is `UNAVAILABLE` and every observation is `SINGLE_SOURCE` until ingestion is verified. |
+| Last verified | 2026-12-14, website accessible and publishing daily prices; no records ingested |
 
 ---
 
@@ -159,8 +159,9 @@ measurement stay `UNAVAILABLE` unless the farmer enters them.
 | Source | Why not |
 | --- | --- |
 | eNAM | No public machine readable endpoint with the fields required here was verified. Buyer demand is therefore absent rather than proxied. |
-| MSAMB | Market fee and commission schedules are published per APMC committee and vary by commodity. No verified per market machine readable schedule was integrated, so these stay unavailable rather than being assumed. |
 | National Horticulture Board, WDRA | Storage facility and tariff data was not integrated. No facility or rate is invented. |
+
+MSAMB price corroboration is tracked in section 6: the architecture exists, no records are retrieved in this build, and it is not integrated as a production price source.
 
 Any of these can be added, but the registry entry must exist before the field appears in
 the interface.

@@ -1,4 +1,5 @@
 import { getSnapshot, snapshotMeta } from "@/lib/data/repository";
+import { getMsambSnapshot, msambIsAvailable } from "@/lib/data/msambRepository";
 import { formatDate, formatTimestamp } from "@/lib/domain/measures";
 
 export const metadata = {
@@ -75,6 +76,22 @@ export default function SourcesPage() {
       refresh: "Per request",
       fallback: "Structured form. The engine is fully usable with the model offline.",
       verified: "Not recorded",
+    },
+    {
+      name: "Maharashtra State Agricultural Marketing Board (MSAMB)",
+      organization: "Maharashtra State Agricultural Marketing Board",
+      purpose: "Independent corroboration of mandi price (commodity, market, variety/grade, quantity, arrivals, min/max/general price)",
+      url: "https://www.msamb.com/ApmcDetail/APMCPriceInformation",
+      licence: "Government of Maharashtra",
+      access: "HTTPS web page (JavaScript driven); no verified production endpoint",
+      classification: msambIsAvailable() ? "Observed" : "Not retrieved",
+      refresh: "Daily, as published by APMCs",
+      fallback: msambIsAvailable()
+        ? "Corroboration relationship computed per observation"
+        : "OGD remains the sole price source; every market is SINGLE_SOURCE",
+      verified: msambIsAvailable()
+        ? formatTimestamp(getMsambSnapshot().retrieval.retrievedAt ?? "")
+        : "No records retrieved",
     },
   ];
 

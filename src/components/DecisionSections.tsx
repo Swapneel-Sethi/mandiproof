@@ -5,8 +5,10 @@ import type {
   Decision,
   FarmerInputs,
   MarketComparison,
+  SourceStatus,
 } from "@/lib/domain/types";
 import { COST_LABELS } from "@/lib/domain/engine";
+import { SOURCE_STATUS_LABEL } from "@/lib/domain/types";
 import { formatInr, formatNumber, roundRupees } from "@/lib/domain/measures";
 import { MeasureValue, SourceLine } from "./MeasureValue";
 
@@ -278,6 +280,9 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                 Market
               </th>
               <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                Source status
+              </th>
+              <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
                 Variety
               </th>
               <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
@@ -326,6 +331,32 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                   )}
                   <span className="block text-micro text-muted">{row.district}</span>
                 </th>
+                <td className="px-3 py-2.5 text-body-md text-body">
+                  <span
+                    className={`chip border rounded-full text-micro ${
+                      row.sourceStatus === "SOURCE_CONFLICT"
+                        ? "bg-coral-soft text-coral border-coral/30"
+                        : row.sourceStatus === "CORROBORATED"
+                        ? "bg-forest-soft text-forest border-forest/30"
+                        : row.sourceStatus === "SOURCE_SEMANTIC_DIFFERENCE"
+                        ? "bg-yellow text-warning border-yellow/30"
+                        : "bg-surface-soft text-muted border-hairline/30"
+                    }`}
+                  >
+                    {row.sourceStatus === "SOURCE_CONFLICT"
+                      ? "Source conflict"
+                      : row.sourceStatus === "CORROBORATED"
+                      ? "Corroborated (2 sources)"
+                      : row.sourceStatus === "SOURCE_SEMANTIC_DIFFERENCE"
+                      ? "Different price concepts"
+                      : row.sourceStatus === "UNAVAILABLE"
+                      ? "Source unavailable"
+                      : "Single source"}
+                    {row.sourceStatus === "SOURCE_CONFLICT" && (
+                      <span className="ml-1 text-micro">— not ranked</span>
+                    )}
+                  </span>
+                </td>
                 <td className="px-3 py-2.5 text-body-md text-body">
                   {row.observation.variety || "Not stated"}
                 </td>
@@ -820,6 +851,58 @@ export function ExcludedMarkets({ excluded }: { excluded: MarketComparison[] }) 
             <SourceLine measure={row.pricePerQuintal} />
           </li>
         ))}
+      </ul>
+    </section>
+  );
+}
+
+export function SourceConflicts({ decision }: { decision: Decision }) {
+  const conflicts = [
+    ...decision.definitiveRanked,
+    ...decision.partialRanked,
+  ].filter((r) => r.sourceStatus === "SOURCE_CONFLICT");
+  if (conflicts.length === 0) return null;
+
+  return (
+    <section
+      aria-labelledby="source-conflicts-heading"
+      className="mt-10 rounded-lg border border-hairline bg-coral-soft px-5 py-4"
+    >
+      <h2 id="source-conflicts-heading" className="text-label-md text-coral">
+        Source conflict — not used for a definitive recommendation
+      </h2>
+      <p className="mt-2 max-w-prose text-body-md text-body">
+        These markets have an observed price in AGMARKNET that disagrees with an
+        independent MSAMB report for the same commodity, market, variety, grade and
+        date. Both observations are preserved and shown; the market is not used for
+        a definitive winner until the discrepancy is resolved.
+      </p>
+      <ul className="mt-4 space-y-3">
+        {conflicts.map((row) => {
+          const cs = row.sourceRelationship?.conflictingSource;
+          return (
+            <li key={row.observation.id} className="rounded-lg border border-hairline p-3">
+              <p className="text-label-md text-ink flex items-baseline gap-2">
+                {row.market}
+                <span className="chip border rounded-full text-micro">
+                  Source conflict — not ranked
+                </span>
+              </p>
+              <ul className="mt-1.5 space-y-1 text-sm text-body">
+                <li>
+                  <strong className="text-ink">AGMARKNET modal:</strong>{" "}
+                  {formatInr(row.observation.modalPrice)} per quintal
+                </li>
+                {cs && (
+                  <li>
+                    <strong className="text-ink">MSAMB general price:</strong>{" "}
+                    {formatInr(cs.value)} per quintal
+                  </li>
+                )}
+              </ul>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

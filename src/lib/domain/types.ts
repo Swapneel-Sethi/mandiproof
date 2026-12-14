@@ -224,6 +224,62 @@ export interface Snapshot {
   rejected: Array<{ source_record: string; market: string; commodity: string; reason: string }>;
 }
 
+/**
+ * Explicit MSAMB source snapshot, stored alongside the OGD snapshot. Every
+ * record preserves full source provenance. Empty in production until MSAMB
+ * ingestion is verified against a live endpoint.
+ */
+export interface MsambSnapshot {
+  generatedAt: string | null;
+  source: {
+    name: string;
+    organization: string;
+    dataset: string;
+    url: string;
+    license: string;
+    accessMethod: string;
+    fields: string[];
+    refreshFrequency: string;
+    dataClassification: string;
+  };
+  retrieval: {
+    retrievedAt: string | null;
+    status: string;
+    fetched: number;
+    accepted: number;
+    rejected: number;
+    rejectionReasons: Record<string, number>;
+    note: string;
+  };
+  observationDates: string[];
+  records: MsambObservationRecord[];
+  semantics: {
+    ogdPriceConcept: string;
+    msambPriceConcept: string;
+    note: string;
+  };
+}
+
+/**
+ * A single MSAMB daily price record, matching the published fields.
+ */
+export interface MsambObservationRecord {
+  commodity: string;
+  market: string;
+  variety: string;
+  grade: string;
+  observationDate: string;
+  quantity: number | null;
+  arrivals: number | null;
+  minimumPrice: number | null;
+  maximumPrice: number | null;
+  generalPrice: number | null;
+  unit: string | null;
+  sourceRecord: string | null;
+  retrievedAt: string | null;
+  rawValue: string | null;
+}
+
 /** Farmer supplied assumptions. Every field is optional until the farmer sets it. */
 export interface FarmerInputs {
   commodity: string;
@@ -329,6 +385,74 @@ export interface MarketComparison {
   comparisonGroupKey: string;
   rank: number | null;
   differenceFromWinner: Measure;
+  /**
+   * Relationship of this observation's price to independent sources.
+   * SINGLE_SOURCE when only OGD is available, CORROBORATED when an independent
+   * source agrees on the same semantic value, SOURCE_CONFLICT when the same
+   * semantic value differs, SOURCE_SEMANTIC_DIFFERENCE when the sources refer
+   * to different price concepts (e.g. modal vs general), UNAVAILABLE when no
+   * source can be read.
+   */
+  sourceStatus: SourceStatus;
+  /**
+   * False when the market must not produce a definitive winner (for example a
+   * SOURCE_CONFLICT). The observation is still preserved and shown.
+   */
+  eligibleForDefinitiveRanking: boolean;
+  /**
+   * Detailed source relationship, present when more than one source was
+   * considered for this observation.
+   */
+  sourceRelationship?: SourceRelationship;
+}
+
+/**
+ * A reference to a single source observation used in corroboration.
+ */
+export interface SourceRef {
+  sourceName: string;
+  sourceOrganization: string;
+  sourceUrl?: string;
+  recordIdentifier?: string;
+  observationDate?: string;
+  value: number;
+  unit: string;
+  priceConcept: string; // e.g. "AGMARKNET modal price" or "MSAMB general price"
+}
+
+/**
+ * Describes how the primary OGD observation relates to an independent MSAMB
+ * observation for the same commodity / market / variety / grade / date / unit.
+ */
+export interface SourceRelationship {
+  status: SourceStatus;
+  primarySource: SourceRef;
+  primaryPriceConcept: string;
+  matchingIdentity: {
+    commodity: string;
+    market: string;
+    variety: string;
+    grade: string;
+    observationDate: string;
+    unit: string;
+  };
+  corroboratingSource?: SourceRef;
+  conflictingSource?: ConflictingSource;
+  semanticDifference?: SemanticDifference;
+  eligibleForDefinitiveRanking: boolean;
+  explanation: string;
+}
+
+/**
+ * Recorded when two sources refer to genuinely different price concepts, so the
+ * difference is shown transparently instead of being treated as a conflict.
+ */
+export interface SemanticDifference {
+  primaryConcept: string;
+  primaryValue: number;
+  secondaryConcept: string;
+  secondaryValue: number;
+  explanation: string;
 }
 
 export interface Contribution {

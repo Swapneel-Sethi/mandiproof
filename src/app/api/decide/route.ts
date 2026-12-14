@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { findCommodity, getSnapshot, resolveOrigin } from "@/lib/data/repository";
+import { getMsambSnapshot, indexMsambByIdentity } from "@/lib/data/msambRepository";
 import { computeDecision, selectCandidates } from "@/lib/domain/engine";
 import type { FarmerInputs, MarketLocation } from "@/lib/domain/types";
 import { createRouteProvider } from "@/lib/routing/osrm";
@@ -108,7 +109,9 @@ export async function GET(request: Request) {
     markets,
   });
 
-  const decision = computeDecision(snapshot, inputs, routes);
+  const msambIndex = indexMsambByIdentity();
+
+  const decision = computeDecision(snapshot, inputs, routes, msambIndex);
 
   return NextResponse.json({
     ok: true,

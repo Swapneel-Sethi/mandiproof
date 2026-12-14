@@ -1,0 +1,39 @@
+{
+  "generatedAt": null,
+  "source": {
+    "name": "Daily APMC Market Prices",
+    "organization": "Maharashtra State Agricultural Marketing Board (MSAMB)",
+    "dataset": "MSAMB daily APMC prices",
+    "url": "https://www.msamb.com/ApmcDetail/APMCPriceInformation",
+    "license": "Government of Maharashtra",
+    "accessMethod": "HTTPS web page (JavaScript driven); daily price listings published by APMC committees",
+    "fields": [
+      "commodity",
+      "market committee",
+      "variety/grade",
+      "quantity",
+      "arrivals",
+      "minimum price",
+      "maximum price",
+      "general price"
+    ],
+    "refreshFrequency": "Daily, as published by APMCs",
+    "dataClassification": "OBSERVED"
+  },
+  "retrieval": {
+    "retrievedAt": null,
+    "status": "not retrieved",
+    "fetched": 0,
+    "accepted": 0,
+    "rejected": 0,
+    "rejectionReasons": {},
+    "note": "MSAMB prices load through a JavaScript-driven page after commodity / market committee / district selection. No stable official backend endpoint was verified for automated production retrieval, so no records are ingested in this build. OGD / AGMARKNET remains the sole production price source until ingestion is verified."
+  },
+  "observationDates": [],
+  "records": [],
+  "semantics": {
+    "ogdPriceConcept": "modal price (INR_PER_QUINTAL)",
+    "msambPriceConcept": "general price (INR_PER_QUINTAL)",
+    "note": "MSAMB general price is NOT assumed equivalent to AGMARKNET modal price. Matching requires all identity fields: commodity, market, variety, grade, observation date and unit."
+  }
+}

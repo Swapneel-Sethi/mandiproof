@@ -58,9 +58,29 @@ line is rendered underneath it.
 | OpenStreetMap via Nominatim | coordinates for market towns and district centres | Observed |
 | OSRM over OpenStreetMap | driving distance from origin to market | Derived |
 | Adaption chat completions | turning a sentence into parameters only | not a source of any fact |
+| Maharashtra State Agricultural Marketing Board (MSAMB) | independent corroboration architecture only; no records retrieved in this build | not integrated |
 
 Full detail, including licences and failure behaviour, is in `DATA_SOURCE_REGISTRY.md`
 and in the `/sources` page of the running application.
+
+### Source integrity (MSAMB corroboration)
+
+Every market observation carries a source relationship that says how its price relates
+to independent sources:
+
+- `SINGLE_SOURCE` — only the government OGD / AGMARKNET observation exists.
+- `CORROBORATED` — an independent source reports the same semantic price value.
+- `SOURCE_CONFLICT` — the same semantic price differs between sources; both are kept
+  and the market is not used for a definitive winner.
+- `SOURCE_SEMANTIC_DIFFERENCE` — the sources refer to different price concepts (for
+  example AGMARKNET "modal price" vs MSAMB "general price"); not a conflict, shown
+  transparently.
+- `UNAVAILABLE` — no source could be read.
+
+AGMARKNET remains the primary decision source. MSAMB "general price" is never treated
+as equivalent to AGMARKNET "modal price", never averaged, and never silently substituted.
+A market in `SOURCE_CONFLICT` keeps both observations visible but cannot produce a
+definitive winner.
 
 ### What this source does not provide
 
