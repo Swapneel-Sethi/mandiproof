@@ -1089,17 +1089,35 @@ function buildCaveats(
     return c ? c.measure : null;
   }).filter((m): m is Measure => m != null);
 
-  const transportEstimated = transportMeasures.some((m) => m.provenance.dataClass === "ESTIMATED");
-  const transportUnavailable = transportMeasures.some((m) => m.provenance.dataClass === "UNAVAILABLE");
-  const transportUserProvided = transportMeasures.some((m) => m.provenance.dataClass === "USER_PROVIDED");
+  const transportEstimatedCount = transportMeasures.filter(
+    (m) => m.provenance.dataClass === "ESTIMATED",
+  ).length;
+  const transportUnavailableCount = transportMeasures.filter(
+    (m) => m.provenance.dataClass === "UNAVAILABLE",
+  ).length;
+  const transportUserProvidedCount = transportMeasures.filter(
+    (m) => m.provenance.dataClass === "USER_PROVIDED",
+  ).length;
 
-  if (transportUnavailable && transportMeasures.length > 0) {
+  if (transportUnavailableCount > 0) {
+    if (transportUnavailableCount === transportMeasures.length && transportMeasures.length > 0) {
+      caveats.push(
+        "Transport is unavailable for every compared market because no usable road route or freight estimate could be established. Transport is never assumed.",
+      );
+    } else {
+      caveats.push(
+        `${transportUnavailableCount} compared market${transportUnavailableCount === 1 ? "" : "s"} have no usable transport estimate and therefore remain incomplete for definitive ranking.`,
+      );
+    }
+  }
+
+  if (transportEstimatedCount > 0 && transportUserProvidedCount === 0) {
     caveats.push(
-      "Transport is not available for any compared market. Transport is never assumed.",
+      "Transport cost is estimated from the DPIIT road freight benchmark (distance × quantity × per-tonne-per-km rate). Actual freight may vary.",
     );
-  } else if (transportEstimated && transportMeasures.length > 0 && !transportUserProvided) {
+  } else if (transportEstimatedCount > 0 && transportUserProvidedCount > 0) {
     caveats.push(
-      "Transport cost is estimated from DPIIT road freight benchmark (distance × quantity × per-tonne-per-km rate). Actual freight may vary.",
+      "Transport uses a mix of evidence-backed benchmark estimates and farmer-entered transport values. Actual freight may vary.",
     );
   }
 
