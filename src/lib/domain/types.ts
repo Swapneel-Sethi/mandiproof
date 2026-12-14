@@ -147,6 +147,8 @@ export type Unit =
   | "PERCENT"
   | "DAYS";
 
+export type QuantityUnit = "kg" | "quintal" | "tonne";
+
 export interface MarketObservation {
   id: string;
   state: string;

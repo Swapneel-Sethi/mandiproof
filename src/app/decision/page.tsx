@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { findCommodity, getSnapshot, listCommodities, listOrigins, resolveOrigin } from "@/lib/data/repository";
 import { computeDecision, selectCandidates, varietiesFor } from "@/lib/domain/engine";
-import type { FarmerInputs, MarketLocation } from "@/lib/domain/types";
+import type { FarmerInputs, MarketLocation, QuantityUnit } from "@/lib/domain/types";
 import { formatDate, normaliseUnit, unitToKg } from "@/lib/domain/measures";
 import { createRouteProvider } from "@/lib/routing/osrm";
 import {
@@ -26,22 +26,42 @@ function first(value: string | string[] | undefined): string | undefined {
   return value;
 }
 
-function numeric(value: string | string[] | undefined): number | null {
+function numericParam(
+  value: string | string[] | undefined,
+): { value: number | null; error: string | null } {
   const raw = first(value);
-  if (raw === undefined || raw.trim() === "") return null;
+  if (raw === undefined || raw.trim() === "") return { value: null, error: null };
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return parsed;
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { value: null, error: `Invalid value: "${raw}" is not a valid non-negative number` };
+  }
+  return { value: parsed, error: null };
+}
+
+function normaliseUnitWithError(
+  value: string | string[] | undefined,
+): { value: string | null; error: string | null } {
+  const raw = first(value);
+  if (raw === undefined || raw.trim() === "") return { value: null, error: null };
+  const normalised = normaliseUnit(raw);
+  if (normalised === null) {
+    return { value: null, error: `Invalid unit: "${raw}" must be kg, quintal, or tonne` };
+  }
+  return { value: normalised, error: null };
 }
 
 export default async function DecisionPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const snapshot = getSnapshot();
   const commodityQuery = first(params.commodity) ?? "";
-  const quantityRaw = numeric(params.qty);
+  const quantityRaw = numericParam(params.qty);
   const originQuery = first(params.origin) ?? "";
   const note = first(params.note);
-  const unit = normaliseUnit(first(params.unit));
+  const unitResult = normaliseUnitWithError(first(params.unit));
+
+  const validationErrors: string[] = [];
+  if (quantityRaw.error) validationErrors.push(quantityRaw.error);
+  if (unitResult.error) validationErrors.push(unitResult.error);
 
   const commodity = findCommodity(commodityQuery);
   const origin = resolveOrigin(originQuery);
@@ -49,44 +69,19 @@ export default async function DecisionPage({ searchParams }: PageProps) {
   const missing: string[] = [];
   if (!commodityQuery) missing.push("a commodity");
   else if (!commodity) missing.push(`a commodity we hold data for (you said "${commodityQuery}")`);
-  if (quantityRaw === null || quantityRaw <= 0) missing.push("a quantity");
-  if (!unit) missing.push("a valid quantity unit (kg, quintal or tonne)");
+  if (!quantityRaw.value || quantityRaw.value <= 0) missing.push("a quantity");
+  if (!unitResult.value) missing.push("a valid quantity unit (kg, quintal or tonne)");
   if (!originQuery) missing.push("an origin district");
   else if (!origin) missing.push(`an origin we can locate (you said "${originQuery}")`);
 
-  if (missing.length > 0) {
+  if (validationErrors.length > 0 || missing.length > 0) {
     return (
       <div className="mx-auto max-w-content px-5 py-12">
         <h1 className="text-display-md">The comparison needs more information</h1>
         <p className="mt-2 max-w-prose text-body-md text-body">
           MandiProof will not fill a gap with a guess. It needs{" "}
-          {missing.join(", ")}. Nothing has been calculated yet.
+          {[...validationErrors, ...missing].join("; ")}. Nothing has been calculated yet.
         </p>
-
-        <div className="mt-6 rounded-lg border border-hairline bg-surface-soft px-5 py-4">
-          <p className="text-label-md">What the verified data currently covers</p>
-          <p className="mt-1 text-body-md text-body">
-            {Object.keys(snapshot.commodities).length} commodities,{" "}
-            {Object.keys(snapshot.markets).length} Maharashtra markets and{" "}
-            {Object.keys(snapshot.districts).length} districts, from the government
-            release observed{" "}
-            {formatDate(snapshot.observationDates[snapshot.observationDates.length - 1])}.
-          </p>
-          <p className="mt-2 text-body-md text-body">
-            Commodities include{" "}
-            {Object.values(snapshot.commodities)
-              .sort((a, b) => b.records - a.records)
-              .slice(0, 8)
-              .map((c) => c.commodity)
-              .join(", ")}{" "}
-            and more.{" "}
-            <Link href="/coverage" className="text-link">
-              See full coverage
-            </Link>
-            .
-          </p>
-        </div>
-
         <Link href="/" className="btn-secondary mt-6">
           Start again
         </Link>
@@ -94,8 +89,12 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     );
   }
 
-  const quantityKg = unitToKg(quantityRaw!, unit!);
-  const candidates = selectCandidates(snapshot, commodity!.commodity, first(params.variety) ?? null);
+  const quantityKg = unitToKg(
+    quantityRaw.value!,
+    unitResult.value! as QuantityUnit,
+  );
+  const commodityName = commodity!.commodity;
+  const candidates = selectCandidates(snapshot, commodityName, first(params.variety) ?? null);
   const markets: MarketLocation[] = [];
   const seen = new Set<string>();
   for (const obs of candidates) {
@@ -107,22 +106,43 @@ export default async function DecisionPage({ searchParams }: PageProps) {
   }
 
   const inputs: FarmerInputs = {
-    commodity: commodity!.commodity,
+    commodity: commodityName,
     quantityKg,
     originLabel: origin!.label,
     originLat: origin!.latitude,
     originLon: origin!.longitude,
     originPrecision: origin!.precision,
     variety: first(params.variety) ?? null,
-    freightRatePerKm: numeric(params.rate),
+    freightRatePerKm: numericParam(params.rate).value,
     quotedFreightTotalsByMarket: {},
-    hamaliPerQuintal: numeric(params.hamali),
-    weighingPerQuintal: numeric(params.weighing),
-    marketFeePercent: numeric(params.fee),
-    commissionPercent: numeric(params.comm),
-    storageTotal: numeric(params.storage),
+    hamaliPerQuintal: numericParam(params.hamali).value,
+    weighingPerQuintal: numericParam(params.weighing).value,
+    marketFeePercent: numericParam(params.fee).value,
+    commissionPercent: numericParam(params.comm).value,
+    storageTotal: numericParam(params.storage).value,
     storageDays: null,
   };
+
+  if (
+    numericParam(params.rate).error ||
+    numericParam(params.hamali).error ||
+    numericParam(params.weighing).error ||
+    numericParam(params.fee).error ||
+    numericParam(params.comm).error ||
+    numericParam(params.storage).error
+  ) {
+    return (
+      <div className="mx-auto max-w-content px-5 py-12">
+        <h1 className="text-display-md">Invalid input</h1>
+        <p className="mt-2 max-w-prose text-body-md text-body">
+          {[...validationErrors].join("; ")}. Nothing has been calculated yet.
+        </p>
+        <Link href="/" className="btn-secondary mt-6">
+          Start again
+        </Link>
+      </div>
+    );
+  }
 
   const provider = createRouteProvider();
   const routes = await provider.routeMany({
@@ -205,43 +225,13 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         </p>
       )}
 
-      {decision.comparisonStatus === "CROSS_VARIETY" && (
-        <section className="mt-6 rounded-lg border border-hairline-strong bg-cream px-5 py-4">
-          <p className="text-title-md text-ink">Choose a variety</p>
-          <p className="mt-1 max-w-prose text-body-md text-body">
-            The verified data contains multiple varieties for this commodity.
-            MandiProof will not declare a winner across different varieties.
-            Select a variety to compare markets correctly.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {varietiesFor(snapshot, inputs.commodity).map((variety) => {
-              const nextParams = new URLSearchParams();
-              for (const [key, value] of Object.entries(params)) {
-                if (value === undefined) continue;
-                if (Array.isArray(value)) {
-                  value.forEach((v) => nextParams.append(key, v));
-                } else {
-                  nextParams.set(key, value);
-                }
-              }
-              nextParams.set("variety", variety);
-              return (
-                <Link
-                  key={variety}
-                  href={`/decision?${nextParams.toString()}`}
-                  className="text-sm rounded-md border border-hairline px-3 py-1.5 text-body-md text-ink hover:bg-surface-soft"
-                >
-                  {variety}
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+      {decision.comparisonStatus === "CROSS_VARIETY" || decision.comparisonStatus === "CROSS_GRADE" ? (
+        <ComparisonGroups decision={decision} params={params} />
+      ) : (
+        <div className="mt-6">
+          <WinnerCard decision={decision} />
+        </div>
       )}
-
-      <div className="mt-6">
-        <WinnerCard decision={decision} />
-      </div>
 
       <CaveatList caveats={decision.caveats} />
 
@@ -276,7 +266,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         </SectionHeading>
         <p className="max-w-prose text-body-md text-body">{decision.rankingBasis}</p>
         <p className="mt-2 max-w-prose text-caption text-muted">
-          {decision.definitiveRanked.length + decision.partialRanked.length} markets compared, {decision.excluded.length} excluded.
+          {decision.definitiveRanked.length + decision.partialRanked.length} markets compared,{decision.excluded.length} excluded.
           Observation {formatDate(decision.snapshot.observationDates[0])}, retrieved{" "}
           {decision.snapshot.retrievedAt}. Source: {decision.snapshot.sourceOrganization}.
         </p>

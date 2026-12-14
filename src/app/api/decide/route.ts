@@ -58,11 +58,21 @@ export async function GET(request: Request) {
     }
   }
 
-  const numericParam = (name: string): number | null => {
+  const numericParam = (name: string): { value: number | null; error: string | null } => {
     const raw = url.searchParams.get(name);
-    if (raw === null || raw.trim() === "") return null;
+    if (raw === null || raw.trim() === "") return { value: null, error: null };
     const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return { value: null, error: `Invalid ${name}: "${raw}" is not a valid non-negative number` };
+    }
+    return { value: parsed, error: null };
+  };
+
+  const validationErrors: string[] = [];
+  const numericParamValue = (name: string): number | null => {
+    const result = numericParam(name);
+    if (result.error) validationErrors.push(result.error);
+    return result.value;
   };
 
   const inputs: FarmerInputs = {
@@ -73,15 +83,25 @@ export async function GET(request: Request) {
     originLon: origin.longitude,
     originPrecision: origin.precision,
     variety: url.searchParams.get("variety"),
-    freightRatePerKm: numericParam("rate"),
+    freightRatePerKm: numericParamValue("rate"),
     quotedFreightTotalsByMarket: {},
-    hamaliPerQuintal: numericParam("hamali"),
-    weighingPerQuintal: numericParam("weighing"),
-    marketFeePercent: numericParam("fee"),
-    commissionPercent: numericParam("comm"),
-    storageTotal: numericParam("storage"),
+    hamaliPerQuintal: numericParamValue("hamali"),
+    weighingPerQuintal: numericParamValue("weighing"),
+    marketFeePercent: numericParamValue("fee"),
+    commissionPercent: numericParamValue("comm"),
+    storageTotal: numericParamValue("storage"),
     storageDays: null,
   };
+
+  if (validationErrors.length > 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: validationErrors.join("; "),
+      },
+      { status: 400 },
+    );
+  }
 
   const routes = await createRouteProvider().routeMany({
     origin: { latitude: origin.latitude, longitude: origin.longitude, label: origin.label },
