@@ -553,6 +553,13 @@ export function ComparisonGroups({
             (m) => m.sourceStatus === "SOURCE_CONFLICT",
           ).length;
           const winner = group.winner;
+          const provisional = [...group.partialMarkets]
+            .filter((market) => market.netAfterKnownSellerCosts?.value != null)
+            .sort(
+              (a, b) =>
+                (b.netAfterKnownSellerCosts?.value ?? -Infinity) -
+                (a.netAfterKnownSellerCosts?.value ?? -Infinity),
+            )[0] ?? null;
 
           return (
             <article
@@ -583,7 +590,7 @@ export function ComparisonGroups({
               </div>
               <div className="mt-3 pt-3 border-t border-hairline-strong">
                 <p className="text-caption uppercase tracking-wide text-muted">
-                  Definitive winner
+                  {winner ? "Definitive winner" : provisional ? "Best available provisional" : "Definitive winner"}
                 </p>
                 {winner ? (
                   <p className="tnum text-body-md text-ink">
@@ -595,6 +602,27 @@ export function ComparisonGroups({
                     </span>{" "}
                     net
                   </p>
+                ) : provisional ? (
+                  <div>
+                    <p className="tnum text-body-md text-ink">
+                      {provisional.market}{" "}
+                      <span className="tnum text-title-md text-ink">
+                        {formatInr(provisional.netAfterKnownSellerCosts.value!)}
+                      </span>{" "}
+                      after known seller costs
+                    </p>
+                    <p className="mt-1 text-caption text-muted">
+                      Provisional only. Missing: {provisional.missingSellerCosts.join(", ")}.
+                      MandiProof will not call this a definitive winner until those
+                      seller-borne costs are established.
+                    </p>
+                    <a
+                      href="#assumptions-heading"
+                      className="mt-2 inline-block text-sm text-link underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+                    >
+                      Enter known costs below
+                    </a>
+                  </div>
                 ) : conflictCount > 0 ? (
                   <p className="text-body-md text-muted">
                     No definitive winner — source conflict. The complete market
@@ -604,7 +632,7 @@ export function ComparisonGroups({
                   </p>
                 ) : (
                   <p className="text-body-md text-muted">
-                    No definitive winner — seller costs incomplete
+                    No definitive winner — seller costs unavailable.
                   </p>
                 )}
                 <Link
@@ -612,7 +640,7 @@ export function ComparisonGroups({
                   href={`/decision?${baseParams.toString()}&variety=${group.variety}`}
                   className="mt-2 text-sm text-link underline decoration-hairline-strong underline-offset-2 hover:text-ink"
                 >
-                  Select {group.variety}
+                  Select {group.variety} to compare
                 </Link>
                 {conflictCount > 0 && (
                   <div className="mt-3 rounded-lg border border-hairline bg-coral-soft px-3 py-2">
