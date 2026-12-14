@@ -20,9 +20,9 @@ export default function HomePage() {
             Which market actually pays you more, after every cost?
           </h1>
           <p className="mt-3 max-w-prose text-title-md text-body">
-            MandiProof compares verified mandi prices across Maharashtra, subtracts
-            real road distance and the costs you enter, and ranks the markets by net
-            realization. Every number shows where it came from.
+            MandiProof compares verified mandi prices across Maharashtra, estimates
+            transport automatically from the road route and documented freight benchmarks,
+            and ranks markets by net realization. Every number shows where it came from.
           </p>
 
           <QueryForm commodities={commodities.map((c) => c.commodity)} />
@@ -127,20 +127,6 @@ export default function HomePage() {
                     ))}
                   </select>
                 </div>
-              </div>
-              <div>
-                <label htmlFor="rate-direct" className="field-label">
-                  Freight rate (₹ per km, optional)
-                </label>
-                <input
-                  id="rate-direct"
-                  name="rate"
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  className="field"
-                  placeholder="Leave blank to exclude transport"
-                />
               </div>
               <button type="submit" className="btn-secondary w-full">
                 Compare markets
