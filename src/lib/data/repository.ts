@@ -54,6 +54,23 @@ export function resolveOrigin(query: string): Origin | null {
   const target = normalise(query);
   if (!target) return null;
 
+  // The structured farmer form is explicitly a district selector. Prefer an
+  // exact district match before trying market names so "Mumbai" means the
+  // Mumbai district centre, while an explicit "APMC Mumbai" still resolves
+  // to the market.
+  for (const district of Object.values(snapshot.districts)) {
+    if (normalise(district.name) === target) {
+      return {
+        label: district.name,
+        latitude: district.latitude,
+        longitude: district.longitude,
+        precision: "district",
+        matchedAs: "district",
+        displayName: district.locationDisplayName,
+      };
+    }
+  }
+
   for (const market of Object.values(snapshot.markets)) {
     const name = normalise(market.name);
     const bare = name.replace(/^apmc\s+/, "").replace(/\s*\(.*?\)\s*/g, "").trim();
@@ -65,19 +82,6 @@ export function resolveOrigin(query: string): Origin | null {
         precision: market.locationPrecision,
         matchedAs: "market",
         displayName: market.locationDisplayName,
-      };
-    }
-  }
-
-  for (const district of Object.values(snapshot.districts)) {
-    if (normalise(district.name) === target) {
-      return {
-        label: district.name,
-        latitude: district.latitude,
-        longitude: district.longitude,
-        precision: "district",
-        matchedAs: "district",
-        displayName: district.locationDisplayName,
       };
     }
   }
