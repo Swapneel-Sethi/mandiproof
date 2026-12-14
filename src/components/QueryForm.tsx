@@ -119,7 +119,7 @@ export function QueryForm({ commodities }: { commodities: string[] }) {
             {status === "working" ? "Reading your sentence" : "Compare markets"}
           </button>
           <span className="text-caption text-muted">
-            Extracted parameters are shown for you to check before any calculation.
+            MandiProof shows the extracted request on the next screen before you review the comparison.
           </span>
         </div>
 
