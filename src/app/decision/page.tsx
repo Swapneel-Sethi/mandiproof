@@ -214,19 +214,27 @@ export default async function DecisionPage({ searchParams }: PageProps) {
             Select a variety to compare markets correctly.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {varietiesFor(snapshot, inputs.commodity).map((variety) => (
-              <button
-                key={variety}
-                onClick={() => {
-                  const url = new URL(window.location.href);
-                  url.searchParams.set("variety", variety);
-                  window.location.href = url.toString();
-                }}
-                className="text-sm rounded-md border border-hairline px-3 py-1.5 text-body-md text-ink hover:bg-surface-soft"
-              >
-                {variety}
-              </button>
-            ))}
+            {varietiesFor(snapshot, inputs.commodity).map((variety) => {
+              const nextParams = new URLSearchParams();
+              for (const [key, value] of Object.entries(params)) {
+                if (value === undefined) continue;
+                if (Array.isArray(value)) {
+                  value.forEach((v) => nextParams.append(key, v));
+                } else {
+                  nextParams.set(key, value);
+                }
+              }
+              nextParams.set("variety", variety);
+              return (
+                <Link
+                  key={variety}
+                  href={`/decision?${nextParams.toString()}`}
+                  className="text-sm rounded-md border border-hairline px-3 py-1.5 text-body-md text-ink hover:bg-surface-soft"
+                >
+                  {variety}
+                </Link>
+              );
+            })}
           </div>
         </section>
       )}
@@ -244,7 +252,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
       />
 
       {decision.comparisonStatus === "CROSS_VARIETY" ? (
-        <VarietyGroups decision={decision} />
+        <VarietyGroups decision={decision} params={params} />
       ) : (
         <ComparisonTable decision={decision} />
       )}

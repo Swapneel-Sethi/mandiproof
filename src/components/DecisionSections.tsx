@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type {
   CostSpectrumEntry,
   Contribution,
@@ -368,9 +369,25 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
   );
 }
 
-export function VarietyGroups({ decision }: { decision: Decision }) {
+export function VarietyGroups({
+  decision,
+  params,
+}: {
+  decision: Decision;
+  params: Record<string, string | string[] | undefined>;
+}) {
   const groups = decision.varietyGroups;
   if (groups.length <= 1) return null;
+
+  const baseParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      value.forEach((v) => baseParams.append(key, v));
+    } else {
+      baseParams.set(key, value);
+    }
+  }
 
   return (
     <section aria-labelledby="variety-heading" className="mt-10">
@@ -437,16 +454,13 @@ export function VarietyGroups({ decision }: { decision: Decision }) {
                     No definitive winner — seller costs incomplete
                   </p>
                 )}
-                <button
-                  onClick={() => {
-                    const url = new URL(window.location.href);
-                    url.searchParams.set("variety", group.variety);
-                    window.location.href = url.toString();
-                  }}
+                <Link
+                  key={group.variety}
+                  href={`/decision?${baseParams.toString()}&variety=${group.variety}`}
                   className="mt-2 text-sm text-link underline decoration-hairline-strong underline-offset-2 hover:text-ink"
                 >
                   Select {group.variety}
-                </button>
+                </Link>
               </div>
             </article>
           );
