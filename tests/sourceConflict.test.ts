@@ -17,7 +17,10 @@ import type {
   Snapshot,
 } from "@/lib/domain/types";
 import { computeDecision } from "@/lib/domain/engine";
-import { indexMsambByIdentity } from "@/lib/domain/sourceRelationship";
+import {
+  buildRelationship,
+  indexMsambByIdentity,
+} from "@/lib/domain/sourceRelationship";
 import type { MsambObservation } from "@/lib/domain/sourceRelationship";
 import { unavailableSourceRelationship } from "@/lib/domain/sourceRelationship";
 import { roundRupees } from "@/lib/domain/measures";
@@ -599,5 +602,80 @@ describe("Net provenance wording", () => {
     expect(row!.netAfterKnownSellerCosts.provenance.notes).toBe(
       "Provisional. Definitive net requires all seller-borne costs to be established.",
     );
+  });
+});
+
+describe("buildRelationship unit identity enforcement", () => {
+  const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+
+  it("MSAMB unit = null → null relationship", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: null,
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
+  });
+
+  it("MSAMB unit = undefined → null relationship", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: undefined,
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
+  });
+
+  it("MSAMB unit = INR_PER_KG → null relationship", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: "INR_PER_KG",
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
+  });
+
+  it("MSAMB unit = INR_PER_QUINTAL → normal classification works", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: UNIT,
+      sourceRecord: "M-1",
+    });
+    const rel = buildRelationship(obs, obs.modalPrice, msamb);
+    expect(rel).not.toBeNull();
+    expect(rel!.status).toBe("CORROBORATED");
+  });
+
+  it("Same value + wrong unit must NOT become CORROBORATED", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: "INR_PER_KG",
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
+  });
+
+  it("Different value + wrong unit must NOT become SOURCE_CONFLICT", () => {
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3600,
+      unit: "INR_PER_KG",
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
+  });
+
+  it("Different concept + wrong unit must NOT become SOURCE_SEMANTIC_DIFFERENCE", () => {
+    const msamb = makeMsamb({
+      generalPrice: 3500,
+      unit: "INR_PER_KG",
+      sourceRecord: "M-1",
+    });
+    expect(buildRelationship(obs, obs.modalPrice, msamb)).toBeNull();
   });
 });

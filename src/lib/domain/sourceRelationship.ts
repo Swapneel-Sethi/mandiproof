@@ -173,6 +173,10 @@ export function buildRelationship(
   // A missing MSAMB unit cannot be part of a valid identity match. Reject the
   // record rather than inventing a default unit.
   if (msamb.unit === null || msamb.unit === undefined) return null;
+  // A different unit (e.g. INR_PER_KG vs INR_PER_QUINTAL) is a real semantic
+  // difference in the identity itself, not a price to be compared. Reject it
+  // rather than treating two differently-priced quantities as comparable.
+  if (msamb.unit !== UNIT) return null;
   if (!identitiesMatch(obs, msamb)) return null;
   if (msamb.generalPrice === null) return null;
 
