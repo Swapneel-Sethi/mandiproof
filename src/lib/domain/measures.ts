@@ -22,6 +22,26 @@ export function kgToTonne(kg: number): number {
   return kg / (KG_PER_QUINTAL * QUINTALS_PER_TONNE);
 }
 
+export type QuantityUnit = "kg" | "quintal" | "tonne";
+
+export function normaliseUnit(input: string | null | undefined): QuantityUnit | null {
+  const value = input?.trim().toLowerCase() ?? "";
+  if (value === "") return "kg";
+  if (value === "kg" || value === "quintal" || value === "tonne") return value;
+  return null;
+}
+
+export function unitToKg(value: number, unit: QuantityUnit): number {
+  switch (unit) {
+    case "kg":
+      return value;
+    case "quintal":
+      return quintalToKg(value);
+    case "tonne":
+      return kgToTonne(value) * 1000;
+  }
+}
+
 export function roundRupees(value: number): number {
   return Math.round(value);
 }
