@@ -78,11 +78,17 @@ export function WinnerCard({ decision }: { decision: Decision }) {
 
   const rankedCount = decision.definitiveRanked.length;
 
+  const evidenceLabel = winner?.evidenceMode === "ESTIMATED"
+    ? "Best estimated net realization"
+    : winner?.evidenceMode === "MIXED"
+    ? "Estimated net realization"
+    : "Best net realization";
+
   return (
     <section aria-labelledby="winner-heading" className="rounded-lg bg-forest px-6 py-7 text-white sm:px-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="text-caption uppercase tracking-wider text-white/70">
-          Best net realization
+          {evidenceLabel}
         </p>
         <p className="text-caption text-white/70">
           Rank 1 of {rankedCount} compared {rankedCount === 1 ? "market" : "markets"}
@@ -108,7 +114,11 @@ export function WinnerCard({ decision }: { decision: Decision }) {
               : formatInr(winner.netRealization!.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
-            {winner.calculationStatus === "COMPLETE"
+            {winner.evidenceMode === "ESTIMATED"
+              ? "Estimated from observed price and evidence-backed seller cost estimates"
+              : winner.evidenceMode === "MIXED"
+              ? "Estimated from observed price and mixed cost inputs"
+              : winner.calculationStatus === "COMPLETE"
               ? "Derived from observed price and known seller costs"
               : winner.calculationStatus === "PARTIAL"
               ? "Partial – some seller costs are not established"
@@ -399,6 +409,12 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                     : formatInr(row.knownSellerBorneTotal!.value)}
                   {row.calculationStatus !== "COMPLETE" && (
                     <span className="block text-micro text-muted">partial</span>
+                  )}
+                  {row.calculationStatus === "COMPLETE" && row.evidenceMode === "ESTIMATED" && (
+                    <span className="block text-micro text-coral">Estimated costs</span>
+                  )}
+                  {row.calculationStatus === "COMPLETE" && row.evidenceMode === "MIXED" && (
+                    <span className="block text-micro text-coral">Mixed estimated costs</span>
                   )}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">

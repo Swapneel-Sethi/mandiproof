@@ -83,59 +83,18 @@ interface LoadClass {
   label: string;
   minTons: number;
   maxTons: number | null;
-  capacityTons: number;
   vehicleType: string;
-  basePtpk: number;
-  confidence: "high" | "medium" | "low";
 }
 
+/** Vehicle class selection based on shipment quantity (tonnes). Used only to
+ * document which vehicle type would be appropriate; the rate itself comes from
+ * the DPIIT distance-class PTPK table, not from a per-vehicle PTPK table. */
 const LOAD_CLASSES: LoadClass[] = [
-  {
-    label: "Small load",
-    minTons: 0,
-    maxTons: 1,
-    capacityTons: 6,
-    vehicleType: "LCV",
-    basePtpk: 11.03,
-    confidence: "medium",
-  },
-  {
-    label: "Medium load",
-    minTons: 1,
-    maxTons: 9,
-    capacityTons: 9,
-    vehicleType: "Medium Truck",
-    basePtpk: 3.61,
-    confidence: "high",
-  },
-  {
-    label: "Large load",
-    minTons: 9,
-    maxTons: 18,
-    capacityTons: 18,
-    vehicleType: "Heavy Truck",
-    basePtpk: 2.32,
-    confidence: "high",
-  },
-  {
-    label: "Full truckload",
-    minTons: 18,
-    maxTons: null,
-    capacityTons: 35,
-    vehicleType: "Multi-axle Truck",
-    basePtpk: 2.14,
-    confidence: "high",
-  },
+  { label: "Small load", minTons: 0, maxTons: 1, vehicleType: "LCV" },
+  { label: "Medium load", minTons: 1, maxTons: 9, vehicleType: "Medium Truck" },
+  { label: "Large load", minTons: 9, maxTons: 18, vehicleType: "Heavy Truck" },
+  { label: "Full truckload", minTons: 18, maxTons: null, vehicleType: "Multi-axle Truck" },
 ];
-
-type VehicleTypeRecord = {
-  type: string;
-  label: string;
-  capacityTons: number;
-  ptpk: number;
-  confidence: string;
-  notes?: string;
-};
 
 type DistanceClassRecord = {
   class: string;
@@ -150,9 +109,6 @@ type FreightBenchmarkJson = {
   retrievedAt: string;
   observedAt: string;
   method: string;
-  nationalAveragePtpk: number;
-  costStructure: Record<string, number>;
-  vehicleTypes: VehicleTypeRecord[];
   distanceClasses: DistanceClassRecord[];
 };
 
@@ -170,16 +126,6 @@ type ApmcMarketRecord = {
   notes: string;
 };
 
-type ApmcRegionalEstimate = {
-  hamaliPerQuintal: number;
-  weighingPerQuintal: number;
-  marketFeePercent: number;
-  commissionPercent: number;
-  basis: string;
-  confidence: string;
-  notes: string;
-};
-
 type ApmcCostBenchmarkJson = {
   id: string;
   source: string;
@@ -190,7 +136,6 @@ type ApmcCostBenchmarkJson = {
   method: string;
   payerRules: Record<string, string>;
   markets: ApmcMarketRecord[];
-  regionalEstimate: ApmcRegionalEstimate;
 };
 
 const FB = freightBenchmarkJson as FreightBenchmarkJson;
@@ -266,12 +211,12 @@ function estimateProvenance({
 /**
  * Estimate transport cost for a shipment from origin to a market.
  *
- * Model: distance_km × quantity_tonnes × adjusted_ptpk
- *   adjusted_ptpk = vehicle_base_ptpk × (distance_class_ptpk / national_average_ptpk)
+ * Model: distance_km × quantity_tonnes × distanceClassPtpk
  *
- * Vehicle type chosen by shipment quantity (load class).
- * Distance class adjustment captures short-haul premium and long-haul
- * economies of scale from DPIIT Figure 4.13.
+ * Uses the DPIIT distance-class PTPK table directly (per-tonne-per-km by
+ * distance band). Vehicle/load class is documented separately as a capacity
+ * selection aid only; it does not modify the rate. The DPIIT source does not
+ * state that vehicle PTPK should be multiplied by distance-class PTPK.
  */
 export function estimateTransport({
   distanceKm,
@@ -288,20 +233,16 @@ export function estimateTransport({
   const lc = loadClassFor(quantityTons);
   const dc = distanceClassFor(distanceKm);
 
-  // Distance-class adjustment relative to national average (3.78 PTPK).
-  const distanceFactor = dc.ptpk / FB.nationalAveragePtpk;
-  const adjustedPtpk = lc.basePtpk * distanceFactor;
-
-  const value = Math.round(distanceKm * quantityTons * adjustedPtpk);
+  const value = Math.round(distanceKm * quantityTons * dc.ptpk);
 
   const inputs = [
     `distance:${distanceKm.toFixed(1)}km`,
     `quantity:${quantityKg}kg (${quantityTons.toFixed(2)}t)`,
-    `vehicle:${lc.vehicleType} (${lc.basePtpk} ₹/t-km)`,
     `distanceClass:${dc.class} (${dc.ptpk} ₹/t-km)`,
+    `vehicleClass:${lc.vehicleType}`,
   ];
 
-  const calculation = `${distanceKm.toFixed(1)} km × ${quantityTons.toFixed(2)} tonnes × ₹${adjustedPtpk.toFixed(2)} per tonne-km`;
+  const calculation = `${distanceKm.toFixed(1)} km × ${quantityTons.toFixed(2)} tonnes × ₹${dc.ptpk} per tonne-km`;
 
   return {
     key: "transport",
@@ -315,18 +256,18 @@ export function estimateTransport({
     dataset: `${FB.source} (${FB.studyAuthor})`,
     observationDate: FB.observedAt,
     retrievedAt: RETRIEVED_AT,
-    originalValue: `${lc.basePtpk} ₹/t-km (${lc.vehicleType}) × ${dc.ptpk} ₹/t-km (${dc.class})`,
+    originalValue: `${dc.ptpk} ₹/t-km (${dc.class})`,
     transformation: calculation,
     calculation,
     inputs,
-    confidence: lc.confidence,
+    confidence: "medium",
     estimateBasis:
-      "DPIIT road freight per-tonne-per-km benchmark by vehicle type and distance class",
+      "DPIIT road freight per-tonne-per-km benchmark by distance class",
     uncertaintyRange: {
       low: Math.round(value * 0.8),
       high: Math.round(value * 1.2),
     },
-    notes: `Estimated from DPIIT logistics cost assessment. Vehicle: ${lc.label} (${lc.capacityTons}t, ₹${lc.basePtpk}/t-km). Distance class: ${dc.class} (${dc.ptpk}/t-km). Distance: ${distanceKm.toFixed(1)} km. Load: ${quantityTons.toFixed(2)} t. Actual freight may vary with route, return-load availability, and market conditions.`,
+    notes: `Estimated from DPIIT logistics cost assessment. Distance: ${distanceKm.toFixed(1)} km. Load: ${quantityTons.toFixed(2)} t (${lc.label}, ${lc.vehicleType}). Distance class: ${dc.class} (₹${dc.ptpk}/t-km). Actual freight may vary with route, return-load availability, and market conditions.`,
   };
 }
 
@@ -352,8 +293,9 @@ export function estimateTransportForQuantity({
 /**
  * Estimate hamali and weighing charges from APMC market committee tariff data.
  *
- * Prefers a market-specific tariff. Falls back to a regional estimate when no
- * market-specific tariff is available. Never fabricates a statewide rate.
+ * Uses only market-specific tariffs. No regional fallback: if no market-specific
+ * tariff exists for the given commodity/market, the estimate is unavailable.
+ * Never generalizes one market's tariff to another market or commodity.
  */
 export function estimateHamaliAndWeighing({
   market,
@@ -371,12 +313,8 @@ export function estimateHamaliAndWeighing({
     (m) =>
       m.market.toLowerCase() === market.toLowerCase() &&
       m.district.toLowerCase() === district.toLowerCase() &&
-      (m.commodity.toLowerCase() === commodity.toLowerCase() ||
-        m.commodity.toLowerCase() === "onion" ||
-        commodity.toLowerCase() === "onion"),
+      m.commodity.toLowerCase() === commodity.toLowerCase(),
   );
-
-  const regional = APMC.regionalEstimate;
 
   const hamali =
     marketRecord?.hamaliPerQuintal != null
@@ -388,14 +326,7 @@ export function estimateHamaliAndWeighing({
           market,
           commodity,
         )
-      : buildHamaliWeighingEstimate(
-          "hamali",
-          "Hamali / handling / loading",
-          regional.hamaliPerQuintal,
-          regional,
-          market,
-          commodity,
-        );
+      : null;
 
   const weighing =
     marketRecord?.weighingPerQuintal != null
@@ -407,14 +338,7 @@ export function estimateHamaliAndWeighing({
           market,
           commodity,
         )
-      : buildHamaliWeighingEstimate(
-          "weighing",
-          "Weighing / measurement",
-          regional.weighingPerQuintal,
-          regional,
-          market,
-          commodity,
-        );
+      : null;
 
   return { hamali, weighing };
 }
@@ -433,7 +357,9 @@ function buildHamaliWeighingEstimate(
 ): CostEstimate | null {
   if (perQuintal == null) return null;
 
-  const value = Math.round(perQuintal); // per quintal, quantity handled at call site
+  // Per-quintal rate multiplied by quantity in quintals. No rounding of the
+  // per-quintal rate before multiplication; round only the final rupee total.
+  const value = Math.round(perQuintal * 100) / 100;
 
   const confidenceMap: Record<string, "high" | "medium" | "low"> = {
     high: "high",
@@ -453,10 +379,10 @@ function buildHamaliWeighingEstimate(
     dataset: `${APMC.source} (${APMC.legalBasis})`,
     observationDate: APMC.retrievedAt,
     retrievedAt: RETRIEVED_AT,
-    originalValue: `₹${perQuintal} per quintal`,
-    transformation: `₹${perQuintal} per quintal`,
-    calculation: `₹${perQuintal} per quintal × quantity in quintals`,
-    inputs: [`rate:${perQuintal} ₹/quintal`, `market:${market}`, `commodity:${commodity}`],
+    originalValue: `₹${perQuintal.toFixed(2)} per quintal`,
+    transformation: `₹${perQuintal.toFixed(2)} per quintal`,
+    calculation: `₹${perQuintal.toFixed(2)} per quintal × quantity in quintals`,
+    inputs: [`rate:${perQuintal.toFixed(2)} ₹/quintal`, `market:${market}`, `commodity:${commodity}`],
     confidence: confidenceMap[source.confidence] ?? "low",
     estimateBasis: source.basis ?? "APMC market committee tariff / bye-law rate",
     notes: `Estimated from ${APMC.sourceOrganization} published tariff. Market: ${market}. Commodity: ${commodity}. ${source.notes ?? ""} Actual charges may vary by APMC committee and transaction type.`,
@@ -522,14 +448,18 @@ export function buildCostEstimateProfile({
   if (userProvided.weighing != null) verifiedComponents.push("weighing");
 
   let evidenceMode: EvidenceMode;
-  if (estimatedComponents.length === 0 && verifiedComponents.length === 0) {
+  if (estimatedComponents.length === 0 && verifiedComponents.length > 0) {
+    // All components are user-provided overrides.
     evidenceMode = "USER_PROVIDED";
   } else if (estimatedComponents.length > 0 && verifiedComponents.length === 0) {
+    // All components are estimated.
     evidenceMode = "ESTIMATED";
-  } else if (estimatedComponents.length === 0 && verifiedComponents.length > 0) {
-    evidenceMode = "VERIFIED";
-  } else {
+  } else if (estimatedComponents.length > 0 && verifiedComponents.length > 0) {
+    // Mix of estimated and user-provided.
     evidenceMode = "MIXED";
+  } else {
+    // No components at all (should not happen in practice).
+    evidenceMode = "USER_PROVIDED";
   }
 
   return {

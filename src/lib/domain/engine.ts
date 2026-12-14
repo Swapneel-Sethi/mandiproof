@@ -1076,13 +1076,23 @@ function buildCaveats(
 ): string[] {
   const caveats: string[] = [];
 
-  const hasAnyQuote =
-    inputs.quotedFreightTotalsByMarket &&
-    Object.values(inputs.quotedFreightTotalsByMarket).some((v) => v !== null);
+  // Inspect actual transport measure provenance, not input fields.
+  const transportMeasures = [...complete, ...partial].map((r) => {
+    const c = r.components.find((c) => c.key === "transport");
+    return c ? c.measure : null;
+  }).filter((m): m is Measure => m != null);
 
-  if (inputs.freightRatePerKm === null && !hasAnyQuote) {
+  const transportEstimated = transportMeasures.some((m) => m.provenance.dataClass === "ESTIMATED");
+  const transportUnavailable = transportMeasures.some((m) => m.provenance.dataClass === "UNAVAILABLE");
+  const transportUserProvided = transportMeasures.some((m) => m.provenance.dataClass === "USER_PROVIDED");
+
+  if (transportUnavailable && transportMeasures.length > 0) {
     caveats.push(
-      "Transport is not established because no freight rate or quoted total was entered. Net realization is therefore partial for every market.",
+      "Transport is not available for any compared market. Transport is never assumed.",
+    );
+  } else if (transportEstimated && transportMeasures.length > 0 && !transportUserProvided) {
+    caveats.push(
+      "Transport cost is estimated from DPIIT road freight benchmark (distance × quantity × per-tonne-per-km rate). Actual freight may vary.",
     );
   }
 
