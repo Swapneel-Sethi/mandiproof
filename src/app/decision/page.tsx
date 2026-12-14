@@ -115,7 +115,9 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     originLon: origin!.longitude,
     originPrecision: origin!.precision,
     variety: first(params.variety) ?? null,
-    freightRatePerKm: numericParam(params.rate).value,
+    // Transport is estimated automatically. The farmer-facing page never accepts
+    // a per-kilometre freight override.
+    freightRatePerKm: null,
     quotedFreightTotalsByMarket: {},
     hamaliPerQuintal: numericParam(params.hamali).value,
     weighingPerQuintal: numericParam(params.weighing).value,
@@ -126,7 +128,6 @@ export default async function DecisionPage({ searchParams }: PageProps) {
   };
 
   if (
-    numericParam(params.rate).error ||
     numericParam(params.hamali).error ||
     numericParam(params.weighing).error ||
     numericParam(params.fee).error ||
@@ -166,7 +167,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
       marketsExcluded: decision.excluded.length,
       winner: decision.winner?.market ?? null,
       winnerNet: decision.winner?.netRealization?.value ?? null,
-      freightIncluded: inputs.freightRatePerKm !== null,
+      transportCostMode: "AUTOMATIC_EVIDENCE_BACKED_ESTIMATE",
     }),
   );
 
