@@ -369,14 +369,14 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
   );
 }
 
-export function VarietyGroups({
+export function ComparisonGroups({
   decision,
   params,
 }: {
   decision: Decision;
   params: Record<string, string | string[] | undefined>;
 }) {
-  const groups = decision.varietyGroups;
+  const groups = decision.comparisonGroups;
   if (groups.length <= 1) return null;
 
   const baseParams = new URLSearchParams();
@@ -390,13 +390,13 @@ export function VarietyGroups({
   }
 
   return (
-    <section aria-labelledby="variety-heading" className="mt-10">
-      <SectionHeading hint="The verified data contains multiple varieties for this commodity. Select a variety to compare markets correctly.">
-        <span id="variety-heading">Like for like comparison required</span>
+    <section aria-labelledby="comparison-heading" className="mt-10">
+      <SectionHeading hint="The verified data contains multiple variety/grade groups for this commodity. Select a group to compare markets correctly.">
+        <span id="comparison-heading">Like for like comparison required</span>
       </SectionHeading>
       <p className="mt-2 max-w-prose text-body-md text-body">
-        MandiProof will not declare a winner across different varieties. Choose a
-        variety below to see its definitive market comparison.
+        MandiProof will not declare a winner across different varieties or grades.
+        Select a group below to see its definitive market comparison.
       </p>
 
       <div className="mt-6 space-y-4">
@@ -412,13 +412,13 @@ export function VarietyGroups({
 
           return (
             <article
-              key={group.variety}
+              key={group.key}
               className="rounded-lg border border-hairline p-5"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
                   <p className="text-title-md text-ink">
-                    {group.variety}
+                    {group.variety}{group.grade ? ` (${group.grade})` : ""}
                   </p>
                   <p className="mt-1 text-caption text-muted">
                     {group.markets.length} eligible market{" "}
@@ -455,7 +455,7 @@ export function VarietyGroups({
                   </p>
                 )}
                 <Link
-                  key={group.variety}
+                  key={group.key}
                   href={`/decision?${baseParams.toString()}&variety=${group.variety}`}
                   className="mt-2 text-sm text-link underline decoration-hairline-strong underline-offset-2 hover:text-ink"
                 >

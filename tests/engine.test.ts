@@ -88,7 +88,7 @@ function baseInputs(overrides: Partial<FarmerInputs> = {}): FarmerInputs {
     originPrecision: "district",
     variety: "Local",
     freightRatePerKm: 18,
-    quotedFreightTotal: null,
+    quotedFreightTotalsByMarket: {},
     hamaliPerQuintal: 10,
     weighingPerQuintal: 5,
     marketFeePercent: null,

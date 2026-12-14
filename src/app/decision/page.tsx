@@ -12,7 +12,7 @@ import {
   CostSpectrum,
   ExcludedMarkets,
   SectionHeading,
-  VarietyGroups,
+  ComparisonGroups,
   WinnerCard,
   WinnerEvidence,
 } from "@/components/DecisionSections";
@@ -115,7 +115,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     originPrecision: origin!.precision,
     variety: first(params.variety) ?? null,
     freightRatePerKm: numeric(params.rate),
-    quotedFreightTotal: null,
+    quotedFreightTotalsByMarket: {},
     hamaliPerQuintal: numeric(params.hamali),
     weighingPerQuintal: numeric(params.weighing),
     marketFeePercent: numeric(params.fee),
@@ -251,8 +251,8 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         runnerUp={decision.runnerUp}
       />
 
-      {decision.comparisonStatus === "CROSS_VARIETY" ? (
-        <VarietyGroups decision={decision} params={params} />
+      {decision.comparisonStatus === "CROSS_VARIETY" || decision.comparisonStatus === "CROSS_GRADE" ? (
+        <ComparisonGroups decision={decision} params={params} />
       ) : (
         <ComparisonTable decision={decision} />
       )}

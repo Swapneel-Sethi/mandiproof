@@ -63,6 +63,43 @@ export const STATUS_LABEL: Record<CalculationStatus, string> = {
   INSUFFICIENT_DATA: "Insufficient data",
 };
 
+/**
+ * Source relationship status for a value that may have multiple official sources.
+ * CORROBORATED: independent sources agree on the same semantic value.
+ * SOURCE_CONFLICT: same semantic observation, different values; both preserved.
+ * SOURCE_SEMANTIC_DIFFERENCE: sources refer to different price concepts
+ *   (e.g. modal vs general price); not a conflict, not corroboration.
+ * SINGLE_SOURCE: only one usable source exists.
+ * UNAVAILABLE: no source.
+ */
+export type SourceStatus =
+  | "CORROBORATED"
+  | "SOURCE_CONFLICT"
+  | "SOURCE_SEMANTIC_DIFFERENCE"
+  | "SINGLE_SOURCE"
+  | "UNAVAILABLE";
+
+export const SOURCE_STATUS_LABEL: Record<SourceStatus, string> = {
+  CORROBORATED: "Corroborated",
+  SOURCE_CONFLICT: "Source conflict",
+  SOURCE_SEMANTIC_DIFFERENCE: "Source difference",
+  SINGLE_SOURCE: "Single source",
+  UNAVAILABLE: "Unavailable",
+};
+
+/**
+ * A conflicting source value preserved alongside the primary observation.
+ */
+export interface ConflictingSource {
+  sourceName: string;
+  sourceOrganization: string;
+  sourceUrl?: string;
+  value: number;
+  unit: string;
+  observationDate?: string;
+  notes?: string;
+}
+
 export interface Provenance {
   dataClass: DataClass;
   sourceName: string;
@@ -83,6 +120,10 @@ export interface Provenance {
   inputs?: string[];
   confidence?: "high" | "medium" | "low";
   notes?: string;
+  /** Relationship of this source to other independent sources for the same value. */
+  sourceStatus?: SourceStatus;
+  /** Conflicting source value preserved alongside the primary observation. */
+  conflictingSource?: ConflictingSource;
 }
 
 /** A number that cannot exist without its provenance. */
@@ -192,8 +233,6 @@ export interface FarmerInputs {
   variety: string | null;
   /** Farmer's own freight rate. Transport stays unavailable until this or a quote exists. */
   freightRatePerKm: number | null;
-  /** Farmer's actual quoted total freight, which outranks any per km rate. */
-  quotedFreightTotal: number | null;
   /** Hamali / handling / loading charge per quintal, borne by the farmer. */
   hamaliPerQuintal: number | null;
   /** Weighing / measurement charge per quintal, borne by the farmer. */
@@ -206,6 +245,12 @@ export interface FarmerInputs {
   storageTotal: number | null;
   /** Number of storage days. Storage is NOT_APPLICABLE when the farmer sells immediately. */
   storageDays: number | null;
+  /**
+   * Farmer-supplied quoted freight total, keyed by exact market name.
+   * A quote belongs to one specific route/market and is never propagated to
+   * other markets. Takes precedence over the per-km rate for that market.
+   */
+  quotedFreightTotalsByMarket: Record<string, number | null>;
 }
 
 export interface RouteResult {
@@ -270,7 +315,16 @@ export interface MarketComparison {
   missingSellerCosts: string[];
   eligible: boolean;
   eligibilityReason?: string;
+  /**
+   * Whether this observation's variety is comparable with the requested variety set.
+   */
   varietyComparable: boolean;
+  /**
+   * Deterministic comparison group key: commodity|variety|grade.
+   * Observations with different keys are different quality identities and must
+   * not be ranked against each other.
+   */
+  comparisonGroupKey: string;
   rank: number | null;
   differenceFromWinner: Measure;
 }
@@ -304,8 +358,8 @@ export interface Decision {
   /** Eligible markets with partial seller-side cost data. Not ranked, not winners. */
   partialRanked: MarketComparison[];
   excluded: MarketComparison[];
-  /** Variety groups when the comparison spans multiple varieties. */
-  varietyGroups: VarietyGroup[];
+  /** Comparison groups keyed by commodity|variety|grade for like-for-like comparison. */
+  comparisonGroups: ComparisonGroup[];
   /** Whether a definitive comparison can be declared. */
   comparisonStatus: ComparisonStatus;
   contributions: Contribution[];
@@ -324,9 +378,13 @@ export interface Decision {
 }
 
 /** A grouping of markets by variety for like-for-like comparison. */
-export interface VarietyGroup {
-  variety: string;
-  /** All eligible markets in this variety group. */
+export interface ComparisonGroup {
+  commodity: string;
+  variety: string | undefined;
+  grade: string | undefined;
+  /** Deterministic key: commodity|variety|grade */
+  key: string;
+  /** All eligible markets in this comparison group. */
   markets: MarketComparison[];
   /** Markets with complete seller-side cost data. */
   definitiveMarkets: MarketComparison[];
@@ -341,11 +399,13 @@ export type ComparisonStatus =
   | "COMPLETE"
   | "PARTIAL"
   | "INSUFFICIENT_DATA"
-  | "CROSS_VARIETY";
+  | "CROSS_VARIETY"
+  | "CROSS_GRADE";
 
 export const COMPARISON_STATUS_LABEL: Record<ComparisonStatus, string> = {
   COMPLETE: "Complete",
   PARTIAL: "Partial",
   INSUFFICIENT_DATA: "Insufficient data",
   CROSS_VARIETY: "Multiple varieties",
+  CROSS_GRADE: "Multiple grades",
 };

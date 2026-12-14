@@ -28,6 +28,7 @@ import {
 } from "./measures";
 import type {
   CalculationStatus,
+  ComparisonGroup,
   ComparisonStatus,
   Contribution,
   CostComponent,
@@ -41,7 +42,6 @@ import type {
   Measure,
   RouteTable,
   Snapshot,
-  VarietyGroup,
 } from "./types";
 
 export const COST_LABELS: Record<CostComponentKey, string> = {
@@ -94,6 +94,12 @@ export function selectCandidates(
     if (variety && normalise(obs.variety) !== normalise(variety)) return false;
     return true;
   });
+}
+
+export function comparisonGroupKey(obs: MarketObservation): string {
+  return `${normalise(obs.commodity)}|${normalise(obs.variety || "")}|${
+    normalise(obs.grade || "")
+  }`;
 }
 
 export function varietiesFor(snapshot: Snapshot, commodity: string): string[] {
@@ -206,7 +212,15 @@ function buildComponents({
     id: `rate:${obs.id}`,
   });
 
-  if (inputs.freightRatePerKm === null && inputs.quotedFreightTotal === null) {
+  const marketQuote =
+    inputs.quotedFreightTotalsByMarket != null
+      ? inputs.quotedFreightTotalsByMarket[obs.market.trim()]
+      : undefined;
+
+  if (
+    inputs.freightRatePerKm === null &&
+    (marketQuote === undefined || marketQuote === null)
+  ) {
     transport = unavailable(
       "Transport",
       "INR",
@@ -223,9 +237,9 @@ function buildComponents({
   } else {
     let transportValue: number;
     let transportCalc: string;
-    if (inputs.quotedFreightTotal !== null) {
-      transportValue = roundRupees(inputs.quotedFreightTotal);
-      transportCalc = `Farmer quoted total: ₹${inputs.quotedFreightTotal}`;
+    if (marketQuote !== undefined && marketQuote !== null) {
+      transportValue = roundRupees(marketQuote);
+      transportCalc = `Farmer quoted total: ₹${marketQuote} for ${obs.market.trim()}`;
     } else {
       transportValue = roundRupees(distance.value * inputs.freightRatePerKm!);
       transportCalc = `${roundTo(distance.value, 1)} km x ₹${inputs.freightRatePerKm} per km`;
@@ -510,6 +524,7 @@ export function computeDecision(
       distance,
       pricePerQuintal: price,
       quantityQuintal,
+      comparisonGroupKey: comparisonGroupKey(obs),
       gross,
       components,
       sellerBorneComponents,
@@ -580,18 +595,21 @@ export function computeDecision(
     return a.market.localeCompare(b.market);
   });
 
-  // Cross-variety comparisons must not produce a single definitive winner.
-  const distinctVarieties = new Set(
-    [...completePool, ...partialPool].map((r) => r.observation.variety || "Not stated"),
-  ).size;
-  const singleVariety = distinctVarieties <= 1;
+  // Cross-comparison-group comparisons must not produce a single definitive winner.
+  const comparisonGroupMap = new Map<string, MarketComparison[]>();
+  for (const row of [...completePool, ...partialPool]) {
+    const group = comparisonGroupMap.get(row.comparisonGroupKey) ?? [];
+    group.push(row);
+    comparisonGroupMap.set(row.comparisonGroupKey, group);
+  }
+  const singleGroup = comparisonGroupMap.size === 1;
 
-  const winner = singleVariety ? (completePool[0] ?? null) : null;
-  const runnerUp = singleVariety ? (completePool[1] ?? null) : null;
+  const winner = singleGroup ? (completePool[0] ?? null) : null;
+  const runnerUp = singleGroup ? (completePool[1] ?? null) : null;
 
-  // Only rank and compute difference-from-winner within a single variety group.
-  // Cross-variety comparisons have no definitive winner.
-  if (singleVariety && winner) {
+  // Only rank and compute difference-from-winner within a single comparison group.
+  // Cross-group comparisons have no definitive winner.
+  if (singleGroup && winner) {
     completePool.forEach((row, index) => {
       row.rank = index + 1;
       row.differenceFromWinner = derived({
@@ -620,21 +638,17 @@ export function computeDecision(
   const costSpectrum = buildCostSpectrum([...completePool, ...partialPool]);
   const grossSpread = buildGrossSpread([...completePool, ...partialPool]);
 
-  // Variety grouping for like-for-like comparison.
-  const varietyMap = new Map<string, MarketComparison[]>();
-  for (const row of [...completePool, ...partialPool]) {
-    const key = row.observation.variety || "Not stated";
-    const group = varietyMap.get(key) ?? [];
-    group.push(row);
-    varietyMap.set(key, group);
-  }
-  const varietyGroups: VarietyGroup[] = [];
-  for (const [variety, markets] of varietyMap) {
+  const comparisonGroups: ComparisonGroup[] = [];
+  for (const [key, markets] of comparisonGroupMap) {
     const def = markets.filter((m) => m.calculationStatus === "COMPLETE");
     const part = markets.filter((m) => m.calculationStatus !== "COMPLETE");
     def.sort((a, b) => (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0));
-    varietyGroups.push({
-      variety,
+    const parts = key.split("|");
+    comparisonGroups.push({
+      commodity: parts[0],
+      variety: parts[1] ?? undefined,
+      grade: parts[2] ?? undefined,
+      key,
       markets,
       definitiveMarkets: def,
       partialMarkets: part,
@@ -643,11 +657,17 @@ export function computeDecision(
   }
 
   const allComplete = completePool.length > 0 && partialPool.length === 0;
-  let comparisonStatus: ComparisonStatus;
+  const numGroups = comparisonGroupMap.size;
+  const distinctVarieties = new Set(
+    comparisonGroups.map((g) => g.variety)
+  ).size;
+  let comparisonStatus: ComparisonStatus = "COMPLETE";
   if (completePool.length === 0 && partialPool.length === 0) {
     comparisonStatus = "INSUFFICIENT_DATA";
-  } else if (!singleVariety) {
+  } else if (numGroups > 1 && distinctVarieties > 1) {
     comparisonStatus = "CROSS_VARIETY";
+  } else if (numGroups > 1 && distinctVarieties === 1) {
+    comparisonStatus = "CROSS_GRADE";
   } else if (!allComplete) {
     comparisonStatus = "PARTIAL";
   } else {
@@ -658,10 +678,13 @@ export function computeDecision(
     inputs,
     winner,
     runnerUp,
-    definitiveRanked: comparisonStatus === "CROSS_VARIETY" ? [] : completePool,
+    definitiveRanked:
+      comparisonStatus === "CROSS_VARIETY" || comparisonStatus === "CROSS_GRADE"
+        ? []
+        : completePool,
     partialRanked: partialPool,
     excluded,
-    varietyGroups,
+    comparisonGroups,
     comparisonStatus,
     contributions,
     costSpectrum,
@@ -727,6 +750,7 @@ function emptyComparison(
     distance,
     pricePerQuintal: price,
     quantityQuintal,
+    comparisonGroupKey: comparisonGroupKey(obs),
     gross,
     components: [],
     sellerBorneComponents: [],
@@ -877,7 +901,11 @@ function buildCaveats(
 ): string[] {
   const caveats: string[] = [];
 
-  if (inputs.freightRatePerKm === null && inputs.quotedFreightTotal === null) {
+  const hasAnyQuote =
+    inputs.quotedFreightTotalsByMarket &&
+    Object.values(inputs.quotedFreightTotalsByMarket).some((v) => v !== null);
+
+  if (inputs.freightRatePerKm === null && !hasAnyQuote) {
     caveats.push(
       "Transport is not established because no freight rate or quoted total was entered. Net realization is therefore partial for every market.",
     );
