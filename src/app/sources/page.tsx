@@ -21,7 +21,6 @@ interface SourceRow {
 export default function SourcesPage() {
   const snapshot = getSnapshot();
   const meta = snapshotMeta();
-  const latest = snapshot.observationDates[snapshot.observationDates.length - 1];
   const latestGeocodeRetrievedAt = Object.values(snapshot.markets)
     .map((market) => market.geocodeRetrievedAt)
     .filter((value): value is string => Boolean(value))
@@ -75,7 +74,7 @@ export default function SourcesPage() {
       classification: "Not a data source for any displayed fact",
       refresh: "Per request",
       fallback: "Structured form. The engine is fully usable with the model offline.",
-      verified: formatDate(new Date().toISOString().slice(0, 10)),
+      verified: "Not recorded",
     },
   ];
 
