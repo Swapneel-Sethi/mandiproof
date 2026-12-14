@@ -727,181 +727,191 @@ export function AssumptionPanel({
   commodityOptions,
   originOptions,
   varietyOptions,
+  originValue,
 }: {
   inputs: FarmerInputs;
   commodityOptions: string[];
   originOptions: string[];
   varietyOptions: string[];
+  originValue: string;
 }) {
+  const originChoices = originOptions.includes(originValue)
+    ? originOptions
+    : [originValue, ...originOptions];
+
   return (
     <section aria-labelledby="assumptions-heading" className="mt-10">
       <SectionHeading hint="Change anything and recalculate. The comparison is recomputed from scratch each time; nothing is cached from the previous result.">
         <span id="assumptions-heading">Change assumptions</span>
       </SectionHeading>
 
-      <form method="get" action="/decision" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <label htmlFor="commodity" className="field-label">
-            Commodity
-          </label>
-          <select id="commodity" name="commodity" defaultValue={inputs.commodity} className="field">
-            {commodityOptions.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="qty" className="field-label">
-            Quantity (quintal)
-          </label>
-          <input
-            id="qty"
-            name="qty"
-            type="number"
-            min="0.1"
-            step="0.1"
-            defaultValue={String(inputs.quantityKg / 100)}
-            className="field"
-          />
-          <input type="hidden" name="unit" value="quintal" />
-        </div>
-        <div>
-          <label htmlFor="origin" className="field-label">
-            Origin district
-          </label>
-          <select id="origin" name="origin" defaultValue={inputs.originLabel} className="field">
-            {originOptions.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="variety" className="field-label">
-            Variety
-          </label>
-          <select id="variety" name="variety" defaultValue={inputs.variety ?? ""} className="field">
-            <option value="">Any variety</option>
-            {varietyOptions.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </div>
-      </form>
-
-      <div className="mt-4 rounded-lg border border-hairline p-4">
-        <h3 className="text-label-md text-ink">Farmer-borne costs</h3>
-        <p className="mt-1 text-caption text-muted">
-          Transport is estimated automatically from the road route and evidence-backed freight benchmarks. You do not need to enter a freight rate.
-          Other optional seller-side costs can be entered when you know the real rate.
-        </p>
+      <form method="get" action="/decision" className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label htmlFor="hamali" className="field-label">
-              Hamali / handling (₹ per quintal)
+            <label htmlFor="commodity" className="field-label">
+              Commodity
             </label>
-            <input
-              id="hamali"
-              name="hamali"
-              type="number"
-              min="0"
-              step="1"
-              defaultValue={inputs.hamaliPerQuintal ?? ""}
-              placeholder="Not entered"
-              className="field"
-            />
+            <select id="commodity" name="commodity" defaultValue={inputs.commodity} className="field">
+              {commodityOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
-            <label htmlFor="weighing" className="field-label">
-              Weighing / measurement (₹ per quintal)
+            <label htmlFor="qty" className="field-label">
+              Quantity (quintal)
             </label>
             <input
-              id="weighing"
-              name="weighing"
+              id="qty"
+              name="qty"
               type="number"
-              min="0"
-              step="1"
-              defaultValue={inputs.weighingPerQuintal ?? ""}
-              placeholder="Not entered"
+              min="0.1"
+              step="0.1"
+              defaultValue={String(inputs.quantityKg / 100)}
               className="field"
             />
+            <input type="hidden" name="unit" value="quintal" />
           </div>
           <div>
-            <label htmlFor="storage" className="field-label">
-              Storage total (₹)
+            <label htmlFor="origin" className="field-label">
+              Origin
             </label>
-            <input
-              id="storage"
-              name="storage"
-              type="number"
-              min="0"
-              step="1"
-              defaultValue={inputs.storageTotal ?? ""}
-              placeholder="Not entered"
-              className="field"
-            />
+            <select id="origin" name="origin" defaultValue={originValue} className="field">
+              {originChoices.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="variety" className="field-label">
+              Variety
+            </label>
+            <select id="variety" name="variety" defaultValue={inputs.variety ?? ""} className="field">
+              <option value="">Any variety</option>
+              {varietyOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-      </div>
 
-      <div className="mt-4 rounded-lg border border-hairline p-4">
-        <h3 className="text-label-md text-ink">Buyer-borne transaction charges</h3>
-        <p className="mt-1 text-caption text-muted">
-          These charges are paid by the buyer/trader and are NOT deducted from your net
-          realization. They are shown for transparency only.
+        <div className="rounded-lg border border-hairline p-4">
+          <h3 className="text-label-md text-ink">Farmer-borne costs</h3>
+          <p className="mt-1 text-caption text-muted">
+            Transport is estimated automatically from the road route and evidence-backed
+            freight benchmarks. You do not need to enter a freight rate. Other optional
+            seller-side costs can be entered when you know the real rate.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label htmlFor="hamali" className="field-label">
+                Hamali / handling (₹ per quintal)
+              </label>
+              <input
+                id="hamali"
+                name="hamali"
+                type="number"
+                min="0"
+                step="1"
+                defaultValue={inputs.hamaliPerQuintal ?? ""}
+                placeholder="Not entered"
+                className="field"
+              />
+            </div>
+            <div>
+              <label htmlFor="weighing" className="field-label">
+                Weighing / measurement (₹ per quintal)
+              </label>
+              <input
+                id="weighing"
+                name="weighing"
+                type="number"
+                min="0"
+                step="1"
+                defaultValue={inputs.weighingPerQuintal ?? ""}
+                placeholder="Not entered"
+                className="field"
+              />
+            </div>
+            <div>
+              <label htmlFor="storage" className="field-label">
+                Storage total (₹)
+              </label>
+              <input
+                id="storage"
+                name="storage"
+                type="number"
+                min="0"
+                step="1"
+                defaultValue={inputs.storageTotal ?? ""}
+                placeholder="Not entered"
+                className="field"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-hairline p-4">
+          <h3 className="text-label-md text-ink">Buyer-borne transaction charges</h3>
+          <p className="mt-1 text-caption text-muted">
+            These charges are paid by the buyer/trader and are NOT deducted from your net
+            realization. They are shown for transparency only.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
+            <div>
+              <label htmlFor="fee" className="field-label">
+                Market fee (percent)
+              </label>
+              <input
+                id="fee"
+                name="fee"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={inputs.marketFeePercent ?? ""}
+                placeholder="Not entered"
+                className="field"
+              />
+            </div>
+            <div>
+              <label htmlFor="comm" className="field-label">
+                Commission / ADT (percent)
+              </label>
+              <input
+                id="comm"
+                name="comm"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={inputs.commissionPercent ?? ""}
+                placeholder="Not entered"
+                className="field"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-end">
+          <button type="submit" className="btn-primary w-full sm:w-auto">
+            Recalculate
+          </button>
+        </div>
+
+        <p className="max-w-prose text-caption text-muted">
+          Blank means unavailable, not zero. Transport is never left for the farmer to estimate
+          per kilometre; MandiProof estimates it automatically from the selected origin, road
+          distance, quantity and its documented freight benchmark.
         </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
-          <div>
-            <label htmlFor="fee" className="field-label">
-              Market fee (percent)
-            </label>
-            <input
-              id="fee"
-              name="fee"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={inputs.marketFeePercent ?? ""}
-              placeholder="Not entered"
-              className="field"
-            />
-          </div>
-          <div>
-            <label htmlFor="comm" className="field-label">
-              Commission / ADT (percent)
-            </label>
-            <input
-              id="comm"
-              name="comm"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={inputs.commissionPercent ?? ""}
-              placeholder="Not entered"
-              className="field"
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="flex items-end">
-        <button type="submit" className="btn-primary w-full sm:w-auto">
-          Recalculate
-        </button>
-      </div>
-
-      <p className="mt-3 max-w-prose text-caption text-muted">
-        Blank means unavailable, not zero. Transport is never left for the farmer to estimate per kilometre; MandiProof estimates it automatically from the selected origin, road distance, quantity and its documented freight benchmark.
-      </p>
+      </form>
     </section>
   );
 }
-
 export function ExcludedMarkets({ excluded }: { excluded: MarketComparison[] }) {
   if (excluded.length === 0) return null;
   return (
