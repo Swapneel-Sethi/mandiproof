@@ -675,102 +675,122 @@ export function AssumptionPanel({
             ))}
           </select>
         </div>
-        <div>
-          <label htmlFor="rate" className="field-label">
-            Freight rate (₹ per km)
-          </label>
-          <input
-            id="rate"
-            name="rate"
-            type="number"
-            min="0"
-            step="0.5"
-            defaultValue={inputs.freightRatePerKm ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="fee" className="field-label">
-            Market fee (percent)
-          </label>
-          <input
-            id="fee"
-            name="fee"
-            type="number"
-            min="0"
-            step="0.01"
-            defaultValue={inputs.marketFeePercent ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="comm" className="field-label">
-            Commission (percent)
-          </label>
-          <input
-            id="comm"
-            name="comm"
-            type="number"
-            min="0"
-            step="0.01"
-            defaultValue={inputs.commissionPercent ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="hamali" className="field-label">
-            Hamali / handling (₹ per quintal)
-          </label>
-          <input
-            id="hamali"
-            name="hamali"
-            type="number"
-            min="0"
-            step="1"
-            defaultValue={inputs.hamaliPerQuintal ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="weighing" className="field-label">
-            Weighing / measurement (₹ per quintal)
-          </label>
-          <input
-            id="weighing"
-            name="weighing"
-            type="number"
-            min="0"
-            step="1"
-            defaultValue={inputs.weighingPerQuintal ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="storage" className="field-label">
-            Storage total (₹)
-          </label>
-          <input
-            id="storage"
-            name="storage"
-            type="number"
-            min="0"
-            step="1"
-            defaultValue={inputs.storageTotal ?? ""}
-            placeholder="Not entered"
-            className="field"
-          />
-        </div>
-        <div className="flex items-end">
-          <button type="submit" className="btn-primary w-full sm:w-auto">
-            Recalculate
-          </button>
-        </div>
       </form>
+
+      <div className="mt-4 rounded-lg border border-hairline p-4">
+        <h3 className="text-label-md text-ink">Farmer-borne costs</h3>
+        <p className="mt-1 text-caption text-muted">
+          These costs are borne by you (the farmer) and reduce your net realization.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label htmlFor="rate" className="field-label">
+              Freight rate (₹ per km)
+            </label>
+            <input
+              id="rate"
+              name="rate"
+              type="number"
+              min="0"
+              step="0.5"
+              defaultValue={inputs.freightRatePerKm ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+          <div>
+            <label htmlFor="hamali" className="field-label">
+              Hamali / handling (₹ per quintal)
+            </label>
+            <input
+              id="hamali"
+              name="hamali"
+              type="number"
+              min="0"
+              step="1"
+              defaultValue={inputs.hamaliPerQuintal ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+          <div>
+            <label htmlFor="weighing" className="field-label">
+              Weighing / measurement (₹ per quintal)
+            </label>
+            <input
+              id="weighing"
+              name="weighing"
+              type="number"
+              min="0"
+              step="1"
+              defaultValue={inputs.weighingPerQuintal ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+          <div>
+            <label htmlFor="storage" className="field-label">
+              Storage total (₹)
+            </label>
+            <input
+              id="storage"
+              name="storage"
+              type="number"
+              min="0"
+              step="1"
+              defaultValue={inputs.storageTotal ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-hairline p-4">
+        <h3 className="text-label-md text-ink">Buyer-borne transaction charges</h3>
+        <p className="mt-1 text-caption text-muted">
+          These charges are paid by the buyer/trader and are NOT deducted from your net
+          realization. They are shown for transparency only.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
+          <div>
+            <label htmlFor="fee" className="field-label">
+              Market fee (percent)
+            </label>
+            <input
+              id="fee"
+              name="fee"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={inputs.marketFeePercent ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+          <div>
+            <label htmlFor="comm" className="field-label">
+              Commission / ADT (percent)
+            </label>
+            <input
+              id="comm"
+              name="comm"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={inputs.commissionPercent ?? ""}
+              placeholder="Not entered"
+              className="field"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-end">
+        <button type="submit" className="btn-primary w-full sm:w-auto">
+          Recalculate
+        </button>
+      </div>
 
       <p className="mt-3 max-w-prose text-caption text-muted">
         Blank means unavailable, not zero. Leaving freight blank removes transport from
