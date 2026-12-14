@@ -96,7 +96,14 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     unitResult.value! as QuantityUnit,
   );
   const commodityName = commodity!.commodity;
-  const candidates = selectCandidates(snapshot, commodityName, first(params.variety) ?? null);
+  const requestedVariety = first(params.variety) ?? null;
+  const availableVarieties = varietiesFor(snapshot, commodityName);
+  const variety =
+    requestedVariety &&
+    availableVarieties.some((option) => option.trim().toLowerCase() === requestedVariety.trim().toLowerCase())
+      ? requestedVariety
+      : null;
+  const candidates = selectCandidates(snapshot, commodityName, variety);
   const markets: MarketLocation[] = [];
   const seen = new Set<string>();
   for (const obs of candidates) {
@@ -114,7 +121,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     originLat: origin!.latitude,
     originLon: origin!.longitude,
     originPrecision: origin!.precision,
-    variety: first(params.variety) ?? null,
+    variety,
     // Transport is estimated automatically. The farmer-facing page never accepts
     // a per-kilometre freight override.
     freightRatePerKm: null,
@@ -245,9 +252,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         runnerUp={decision.runnerUp}
       />
 
-      {decision.comparisonStatus === "CROSS_VARIETY" || decision.comparisonStatus === "CROSS_GRADE" ? (
-        <ComparisonGroups decision={decision} params={params} />
-      ) : (
+      {decision.comparisonStatus === "CROSS_VARIETY" || decision.comparisonStatus === "CROSS_GRADE" ? null : (
         <ComparisonTable decision={decision} />
       )}
 
