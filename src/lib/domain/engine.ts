@@ -658,7 +658,7 @@ export function computeDecision(
     inputs,
     winner,
     runnerUp,
-    definitiveRanked: completePool,
+    definitiveRanked: comparisonStatus === "CROSS_VARIETY" ? [] : completePool,
     partialRanked: partialPool,
     excluded,
     varietyGroups,

@@ -27,6 +27,19 @@ export function SectionHeading({
 export function WinnerCard({ decision }: { decision: Decision }) {
   const winner = decision.winner;
   if (!winner) {
+    if (decision.comparisonStatus === "CROSS_VARIETY") {
+      return (
+        <section aria-labelledby="winner-heading" className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
+          <p className="text-title-md">Like for like comparison required</p>
+          <p className="mt-2 max-w-prose text-body-md text-canvas/80">
+            The verified data contains multiple varieties for this commodity.
+            MandiProof will not declare a winner across different varieties.{" "}
+            <span className="font-medium">Select a variety</span> to compare
+            markets correctly.
+          </p>
+        </section>
+      );
+    }
     return (
       <div className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
         <p className="text-title-md">No market could be ranked</p>
@@ -235,6 +248,16 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
   const ranked = [...definitiveRanked, ...partialRanked];
   if (ranked.length === 0) return null;
 
+  // Never show one global ranking table across varieties.
+  if (decision.comparisonStatus === "CROSS_VARIETY") return null;
+
+  const completeOnly =
+    decision.comparisonStatus === "COMPLETE" ||
+    ranked.every((row) => row.calculationStatus === "COMPLETE");
+  const netHeader = completeOnly
+    ? "Farmer net realization"
+    : "Net after known seller costs";
+
   return (
     <section aria-labelledby="comparison-heading" className="mt-10">
       <SectionHeading hint="Every eligible market, in rank order. Scroll sideways on a phone. The winner is rank 1 and is labelled as such, not marked by colour alone.">
@@ -269,7 +292,7 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                 Total seller-borne costs
               </th>
               <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
-                Net
+                {netHeader}
               </th>
               <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
                 vs winner
@@ -340,6 +363,94 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
             ))}
           </tbody>
         </table>
+      </div>
+    </section>
+  );
+}
+
+export function VarietyGroups({ decision }: { decision: Decision }) {
+  const groups = decision.varietyGroups;
+  if (groups.length <= 1) return null;
+
+  return (
+    <section aria-labelledby="variety-heading" className="mt-10">
+      <SectionHeading hint="The verified data contains multiple varieties for this commodity. Select a variety to compare markets correctly.">
+        <span id="variety-heading">Like for like comparison required</span>
+      </SectionHeading>
+      <p className="mt-2 max-w-prose text-body-md text-body">
+        MandiProof will not declare a winner across different varieties. Choose a
+        variety below to see its definitive market comparison.
+      </p>
+
+      <div className="mt-6 space-y-4">
+        {groups.map((group) => {
+          const grossValues = group.markets
+            .map((row) => row.gross.value)
+            .filter((v): v is number => v !== null);
+          const highestGross =
+            grossValues.length > 0 ? Math.max(...grossValues) : null;
+          const completeCount = group.definitiveMarkets.length;
+          const partialCount = group.partialMarkets.length;
+          const winner = group.winner;
+
+          return (
+            <article
+              key={group.variety}
+              className="rounded-lg border border-hairline p-5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div>
+                  <p className="text-title-md text-ink">
+                    {group.variety}
+                  </p>
+                  <p className="mt-1 text-caption text-muted">
+                    {group.markets.length} eligible market{" "}
+                    {group.markets.length === 1 ? "" : "s"} ·{" "}
+                    {completeCount} complete · {partialCount} partial
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="tnum text-title-md text-ink">
+                    {highestGross === null
+                      ? "Unavailable"
+                      : formatInr(highestGross)}
+                  </p>
+                  <p className="mt-1 text-micro text-muted">
+                    Highest observed gross
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 pt-3 border-t border-hairline-strong">
+                <p className="text-caption uppercase tracking-wide text-muted">
+                  Definitive winner
+                </p>
+                {winner ? (
+                  <p className="tnum text-body-md text-ink">
+                    {winner.market}{" "}
+                    <span className="tnum text-title-md text-ink">
+                      {formatInr(winner.netRealization?.value ?? 0)}
+                    </span>{" "}
+                    net
+                  </p>
+                ) : (
+                  <p className="text-body-md text-muted">
+                    No definitive winner — seller costs incomplete
+                  </p>
+                )}
+                <button
+                  onClick={() => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("variety", group.variety);
+                    window.location.href = url.toString();
+                  }}
+                  className="mt-2 text-sm text-link underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+                >
+                  Select {group.variety}
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </section>
   );

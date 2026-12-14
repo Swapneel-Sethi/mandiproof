@@ -12,6 +12,7 @@ import {
   CostSpectrum,
   ExcludedMarkets,
   SectionHeading,
+  VarietyGroups,
   WinnerCard,
   WinnerEvidence,
 } from "@/components/DecisionSections";
@@ -204,6 +205,32 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         </p>
       )}
 
+      {decision.comparisonStatus === "CROSS_VARIETY" && (
+        <section className="mt-6 rounded-lg border border-hairline-strong bg-cream px-5 py-4">
+          <p className="text-title-md text-ink">Choose a variety</p>
+          <p className="mt-1 max-w-prose text-body-md text-body">
+            The verified data contains multiple varieties for this commodity.
+            MandiProof will not declare a winner across different varieties.
+            Select a variety to compare markets correctly.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {varietiesFor(snapshot, inputs.commodity).map((variety) => (
+              <button
+                key={variety}
+                onClick={() => {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set("variety", variety);
+                  window.location.href = url.toString();
+                }}
+                className="text-sm rounded-md border border-hairline px-3 py-1.5 text-body-md text-ink hover:bg-surface-soft"
+              >
+                {variety}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="mt-6">
         <WinnerCard decision={decision} />
       </div>
@@ -216,7 +243,11 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         runnerUp={decision.runnerUp}
       />
 
-      <ComparisonTable decision={decision} />
+      {decision.comparisonStatus === "CROSS_VARIETY" ? (
+        <VarietyGroups decision={decision} />
+      ) : (
+        <ComparisonTable decision={decision} />
+      )}
 
       <CostSpectrum entries={decision.costSpectrum} />
 
