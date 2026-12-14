@@ -14,6 +14,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import {
   ComparisonTable,
+  WinnerCard,
   WinnerEvidence,
   ContributionTable,
   AssumptionPanel,
@@ -323,5 +324,30 @@ describe("UI assumption form integration", () => {
     expect(html).toContain("Recalculate");
     expect(html).not.toContain("Freight rate");
     expect(html).not.toContain("Leave blank to exclude transport");
+  });
+});
+
+
+describe("UI partial decision usefulness", () => {
+  it("shows a provisional best market instead of a dead-end when seller costs are incomplete", () => {
+    const row = partialRow(null, measure(1729));
+    row.market = "Pune(Moshi)";
+    row.gross = measure(55000);
+    row.netAfterKnownSellerCosts = measure(53271);
+    row.missingSellerCosts = ["Hamali / handling / loading", "Weighing / measurement"];
+
+    const decision = decisionWithRows([row]);
+    decision.comparisonStatus = "PARTIAL";
+    decision.partialRanked = [row];
+
+    const html = renderToString(<WinnerCard decision={decision} />);
+
+    expect(html).toContain("Best available provisional estimate");
+    expect(html).toContain("Pune(Moshi)");
+    expect(html).toContain("₹53,271");
+    expect(html).toContain("Hamali / handling / loading");
+    expect(html).toContain("Weighing / measurement");
+    expect(html).toContain("Change assumptions");
+    expect(html).not.toContain("No market could be ranked");
   });
 });
