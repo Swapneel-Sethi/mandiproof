@@ -256,8 +256,8 @@ export interface MarketComparison {
   sellerBorneComponents: CostComponent[];
   /** Buyer-borne components shown for transparency, never deducted from farmer net. */
   buyerBorneComponents: CostComponent[];
-  /** Sum of established farmer-borne costs. */
-  sellerBorneTotal: Measure;
+  /** Sum of established farmer-borne costs. Null means no seller-borne cost has been established at all. */
+  knownSellerBorneTotal: Measure | null;
   /** Provisional net after known seller-borne costs: gross − sellerBorneTotal. */
   netAfterKnownSellerCosts: Measure;
   /** Definitive farmer net realization. Null unless calculationStatus is COMPLETE. */
@@ -299,8 +299,15 @@ export interface Decision {
   /** The winner is computed. There is no default, no fallback and no hardcoding. */
   winner: MarketComparison | null;
   runnerUp: MarketComparison | null;
-  ranked: MarketComparison[];
+  /** Markets with complete seller-side cost data, ranked by definitive net realization. */
+  definitiveRanked: MarketComparison[];
+  /** Eligible markets with partial seller-side cost data. Not ranked, not winners. */
+  partialRanked: MarketComparison[];
   excluded: MarketComparison[];
+  /** Variety groups when the comparison spans multiple varieties. */
+  varietyGroups: VarietyGroup[];
+  /** Whether a definitive comparison can be declared. */
+  comparisonStatus: ComparisonStatus;
   contributions: Contribution[];
   costSpectrum: CostSpectrumEntry[];
   grossSpread: { min: number; max: number; minMarket: string; maxMarket: string } | null;
@@ -315,3 +322,30 @@ export interface Decision {
     sourceUrl: string;
   };
 }
+
+/** A grouping of markets by variety for like-for-like comparison. */
+export interface VarietyGroup {
+  variety: string;
+  /** All eligible markets in this variety group. */
+  markets: MarketComparison[];
+  /** Markets with complete seller-side cost data. */
+  definitiveMarkets: MarketComparison[];
+  /** Markets with partial seller-side cost data. */
+  partialMarkets: MarketComparison[];
+  /** Definitive winner within this variety group, or null if incomplete. */
+  winner: MarketComparison | null;
+}
+
+/** Whether a definitive cross-market comparison can be declared. */
+export type ComparisonStatus =
+  | "COMPLETE"
+  | "PARTIAL"
+  | "INSUFFICIENT_DATA"
+  | "CROSS_VARIETY";
+
+export const COMPARISON_STATUS_LABEL: Record<ComparisonStatus, string> = {
+  COMPLETE: "Complete",
+  PARTIAL: "Partial",
+  INSUFFICIENT_DATA: "Insufficient data",
+  CROSS_VARIETY: "Multiple varieties",
+};

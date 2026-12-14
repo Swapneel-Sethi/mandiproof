@@ -137,7 +137,8 @@ export default async function DecisionPage({ searchParams }: PageProps) {
       commodity: inputs.commodity,
       quantityKg,
       origin: inputs.originLabel,
-      marketsCompared: decision.ranked.length,
+      marketsCompared:
+        decision.definitiveRanked.length + decision.partialRanked.length,
       marketsExcluded: decision.excluded.length,
       winner: decision.winner?.market ?? null,
       winnerNet: decision.winner?.netRealization?.value ?? null,
@@ -236,7 +237,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
         </SectionHeading>
         <p className="max-w-prose text-body-md text-body">{decision.rankingBasis}</p>
         <p className="mt-2 max-w-prose text-caption text-muted">
-          {decision.ranked.length} markets compared, {decision.excluded.length} excluded.
+          {decision.definitiveRanked.length + decision.partialRanked.length} markets compared, {decision.excluded.length} excluded.
           Observation {formatDate(decision.snapshot.observationDates[0])}, retrieved{" "}
           {decision.snapshot.retrievedAt}. Source: {decision.snapshot.sourceOrganization}.
         </p>

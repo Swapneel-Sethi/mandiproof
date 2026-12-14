@@ -38,7 +38,7 @@ export function WinnerCard({ decision }: { decision: Decision }) {
     );
   }
 
-  const rankedCount = decision.ranked.length;
+  const rankedCount = decision.definitiveRanked.length;
 
   return (
     <section aria-labelledby="winner-heading" className="rounded-lg bg-forest px-6 py-7 text-white sm:px-8">
@@ -93,9 +93,9 @@ export function WinnerCard({ decision }: { decision: Decision }) {
             Total seller-borne cost
           </p>
           <p className="tnum text-display-md text-white">
-            {winner.sellerBorneTotal.value === null
+            {winner.knownSellerBorneTotal?.value === null
               ? "Unavailable"
-              : formatInr(winner.sellerBorneTotal.value)}
+              : formatInr(winner.knownSellerBorneTotal!.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
             {winner.calculationStatus === "COMPLETE"
@@ -231,7 +231,8 @@ export function ContributionTable({
 }
 
 export function ComparisonTable({ decision }: { decision: Decision }) {
-  const { ranked } = decision;
+  const { definitiveRanked, partialRanked } = decision;
+  const ranked = [...definitiveRanked, ...partialRanked];
   if (ranked.length === 0) return null;
 
   return (
@@ -265,7 +266,7 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                 Gross
               </th>
               <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
-                Total cost
+                Total seller-borne costs
               </th>
               <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
                 Net
@@ -316,9 +317,9 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                   {row.gross.value === null ? "Unavailable" : formatInr(row.gross.value)}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
-                  {row.sellerBorneTotal.value === null
-                    ? "Unavailable"
-                    : formatInr(row.sellerBorneTotal.value)}
+                  {row.knownSellerBorneTotal?.value === null
+                    ? "Not established"
+                    : formatInr(row.knownSellerBorneTotal!.value)}
                   {row.calculationStatus !== "COMPLETE" && (
                     <span className="block text-micro text-muted">partial</span>
                   )}
@@ -462,7 +463,7 @@ export function WinnerEvidence({ winner }: { winner: MarketComparison }) {
           <p className="text-caption uppercase tracking-wide text-muted">
             Total seller-borne cost
           </p>
-          <MeasureValue measure={winner.sellerBorneTotal} showCalculation />
+          <MeasureValue measure={winner.knownSellerBorneTotal!} showCalculation />
         </div>
         <div className="rounded-lg border border-hairline px-4 py-3">
           <p className="text-caption uppercase tracking-wide text-muted">

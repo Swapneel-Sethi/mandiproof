@@ -28,6 +28,7 @@ import {
 } from "./measures";
 import type {
   CalculationStatus,
+  ComparisonStatus,
   Contribution,
   CostComponent,
   CostComponentKey,
@@ -40,6 +41,7 @@ import type {
   Measure,
   RouteTable,
   Snapshot,
+  VarietyGroup,
 } from "./types";
 
 export const COST_LABELS: Record<CostComponentKey, string> = {
@@ -187,7 +189,7 @@ function buildComponents({
   components: CostComponent[];
   sellerBorneComponents: CostComponent[];
   buyerBorneComponents: CostComponent[];
-  sellerBorneTotal: Measure;
+  knownSellerBorneTotal: Measure | null;
   netAfterKnownSellerCosts: Measure;
   calculationStatus: CalculationStatus;
   missingSellerCosts: string[];
@@ -370,27 +372,32 @@ function buildComponents({
   const sellerBorneTotalValue = roundRupees(
     sellerBorneComponents.reduce((sum, c) => sum + (c.measure.value ?? 0), 0),
   );
-  const sellerBorneTotal = derived({
-    label: "Total seller-borne cost",
-    value: sellerBorneTotalValue,
-    unit: "INR",
-    calculation: `Sum of established farmer-borne costs: ${sellerBorneComponents
-      .map((c) => c.label)
-      .join(", ")}`,
-    inputs: sellerBorneComponents.map((c) => c.measure.id),
-    confidence: sellerBorneComponents.every((c) => c.measure.value !== null)
-      ? "high"
-      : "low",
-    id: `sellerBorneTotal:${obs.id}`,
-  });
+  const knownSellerBorneTotal =
+    sellerBorneComponents.length === 0
+      ? null
+      : derived({
+          label: "Known seller-borne cost",
+          value: sellerBorneTotalValue,
+          unit: "INR",
+          calculation: `Sum of established farmer-borne costs: ${sellerBorneComponents
+            .map((c) => c.label)
+            .join(", ")}`,
+          inputs: sellerBorneComponents.map((c) => c.measure.id),
+          confidence: sellerBorneComponents.every((c) => c.measure.value !== null)
+            ? "high"
+            : "low",
+          id: `knownSellerBorneTotal:${obs.id}`,
+        });
 
   const netAfterKnownValue = gross.value! - sellerBorneTotalValue;
   const netAfterKnown = derived({
     label: "Net after known seller costs",
     value: roundRupees(netAfterKnownValue),
     unit: "INR",
-    calculation: `Gross sale value ${roundRupees(gross.value!)} - seller-borne costs ${roundRupees(sellerBorneTotalValue)}`,
-    inputs: [gross.id, sellerBorneTotal.id],
+    calculation: `Gross sale value ${roundRupees(gross.value!)} - known seller-borne costs ${roundRupees(
+      sellerBorneTotalValue,
+    )}`,
+    inputs: [gross.id].concat(knownSellerBorneTotal ? [knownSellerBorneTotal.id] : []),
     confidence: missingSellerCosts(components).length > 0 ? "low" : "high",
     notes:
       "Provisional. Definitive net requires all seller-borne costs to be established.",
@@ -423,7 +430,7 @@ function buildComponents({
     components,
     sellerBorneComponents,
     buyerBorneComponents,
-    sellerBorneTotal,
+    knownSellerBorneTotal,
     netAfterKnownSellerCosts: netAfterKnown,
     calculationStatus,
     missingSellerCosts: missingApplicable.map((c) => c.label),
@@ -478,7 +485,7 @@ export function computeDecision(
       components,
       sellerBorneComponents,
       buyerBorneComponents,
-      sellerBorneTotal,
+      knownSellerBorneTotal,
       netAfterKnownSellerCosts,
       calculationStatus,
       missingSellerCosts: missing,
@@ -507,7 +514,7 @@ export function computeDecision(
       components,
       sellerBorneComponents,
       buyerBorneComponents,
-      sellerBorneTotal,
+      knownSellerBorneTotal,
       netAfterKnownSellerCosts,
       netRealization,
       netPerKg:
@@ -573,22 +580,32 @@ export function computeDecision(
     return a.market.localeCompare(b.market);
   });
 
-  const winner = completePool[0] ?? null;
-  const runnerUp = completePool[1] ?? null;
+  // Cross-variety comparisons must not produce a single definitive winner.
+  const distinctVarieties = new Set(
+    [...completePool, ...partialPool].map((r) => r.observation.variety || "Not stated"),
+  ).size;
+  const singleVariety = distinctVarieties <= 1;
 
-  completePool.forEach((row, index) => {
-    row.rank = index + 1;
-    row.differenceFromWinner = derived({
-      label: "Difference from winner",
-      value: roundRupees((row.netRealization!.value ?? 0) - (winner!.netRealization!.value ?? 0)),
-      unit: "INR",
-      calculation: `${row.market} net ${roundRupees(row.netRealization!.value ?? 0)} - ${winner!.market} net ${roundRupees(
-        winner!.netRealization!.value ?? 0,
-      )}`,
-      inputs: [row.netRealization!.id, winner!.netRealization!.id],
-      id: `difference:${row.observation.id}`,
+  const winner = singleVariety ? (completePool[0] ?? null) : null;
+  const runnerUp = singleVariety ? (completePool[1] ?? null) : null;
+
+  // Only rank and compute difference-from-winner within a single variety group.
+  // Cross-variety comparisons have no definitive winner.
+  if (singleVariety && winner) {
+    completePool.forEach((row, index) => {
+      row.rank = index + 1;
+      row.differenceFromWinner = derived({
+        label: "Difference from winner",
+        value: roundRupees((row.netRealization!.value ?? 0) - (winner!.netRealization!.value ?? 0)),
+        unit: "INR",
+        calculation: `${row.market} net ${roundRupees(row.netRealization!.value ?? 0)} - ${winner!.market} net ${roundRupees(
+          winner!.netRealization!.value ?? 0,
+        )}`,
+        inputs: [row.netRealization!.id, winner!.netRealization!.id],
+        id: `difference:${row.observation.id}`,
+      });
     });
-  });
+  }
 
   // Partial markets are provisionally ordered by net after known seller costs so the
   // farmer can see the direction, but they carry no definitive rank.
@@ -603,17 +620,54 @@ export function computeDecision(
   const costSpectrum = buildCostSpectrum([...completePool, ...partialPool]);
   const grossSpread = buildGrossSpread([...completePool, ...partialPool]);
 
+  // Variety grouping for like-for-like comparison.
+  const varietyMap = new Map<string, MarketComparison[]>();
+  for (const row of [...completePool, ...partialPool]) {
+    const key = row.observation.variety || "Not stated";
+    const group = varietyMap.get(key) ?? [];
+    group.push(row);
+    varietyMap.set(key, group);
+  }
+  const varietyGroups: VarietyGroup[] = [];
+  for (const [variety, markets] of varietyMap) {
+    const def = markets.filter((m) => m.calculationStatus === "COMPLETE");
+    const part = markets.filter((m) => m.calculationStatus !== "COMPLETE");
+    def.sort((a, b) => (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0));
+    varietyGroups.push({
+      variety,
+      markets,
+      definitiveMarkets: def,
+      partialMarkets: part,
+      winner: def[0] ?? null,
+    });
+  }
+
+  const allComplete = completePool.length > 0 && partialPool.length === 0;
+  let comparisonStatus: ComparisonStatus;
+  if (completePool.length === 0 && partialPool.length === 0) {
+    comparisonStatus = "INSUFFICIENT_DATA";
+  } else if (!singleVariety) {
+    comparisonStatus = "CROSS_VARIETY";
+  } else if (!allComplete) {
+    comparisonStatus = "PARTIAL";
+  } else {
+    comparisonStatus = "COMPLETE";
+  }
+
   return {
     inputs,
     winner,
     runnerUp,
-    ranked: completePool,
+    definitiveRanked: completePool,
+    partialRanked: partialPool,
     excluded,
+    varietyGroups,
+    comparisonStatus,
     contributions,
     costSpectrum,
     grossSpread,
     rankingBasis:
-      "Markets are ranked by definitive farmer net realization: observed gross sale value minus every established seller-borne cost (transport, hamali, weighing and storage when applicable). Market fee and commission / ADT are buyer borne and are not deducted. Only markets with complete seller-side cost data can be ranked. Ties break on the shorter road distance, then on market name. No weight is applied and no result is overridden.",
+      "Markets are ranked by definitive farmer net realization: observed gross sale value minus every established seller-borne cost (transport, hamali, weighing and storage when applicable). Market fee and commission / ADT are buyer borne and are not deducted. Only markets with complete seller-side cost data can be ranked, and a definitive winner is only declared when compared markets are of a single variety. Ties break on the shorter road distance, then on market name. No weight is applied and no result is overridden.",
     caveats: buildCaveats(snapshot, inputs, completePool, partialPool, excluded),
     snapshot: {
       observationDates: snapshot.observationDates,
@@ -656,7 +710,7 @@ function emptyComparison(
     reason,
     `netAfterKnown:${obs.id}`,
   );
-  const sellerBorneTotal = unavailable("Total seller-borne cost", "INR", reason, `sellerBorneTotal:${obs.id}`);
+  const knownSellerBorneTotal = null;
 
   return {
     market: obs.market.trim(),
@@ -677,7 +731,7 @@ function emptyComparison(
     components: [],
     sellerBorneComponents: [],
     buyerBorneComponents: [],
-    sellerBorneTotal,
+    knownSellerBorneTotal,
     netAfterKnownSellerCosts: netAfterKnown,
     netRealization: null,
     netPerKg: unavailable("Net per kg", "INR_PER_KG", reason, `netPerKg:${obs.id}`),
