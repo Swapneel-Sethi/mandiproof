@@ -1,0 +1,70 @@
+{
+  "id": "freight-benchmarks",
+  "source": "DPIIT Assessment of Logistics Cost in India, September 2025",
+  "sourceOrganization": "Department for Promotion of Industry and Internal Trade (DPIIT), Government of India",
+  "sourceUrl": "https://www.dpiit.gov.in/static/uploads/2025/09/c0d7c33f0b737ed71728ff6c2a35f1e7.pdf",
+  "studyAuthor": "National Council of Applied Economic Research (NCAER)",
+  "retrievedAt": "2026-12-14",
+  "observedAt": "2023-24",
+  "method": "Primary survey of 3,000+ logistics service providers; per tonne per km (PTPK) cost of road transport",
+  "nationalAveragePtpk": 3.78,
+  "costStructure": {
+    "fuelPercent": 42.1,
+    "annualFixedCostsPercent": 40.5,
+    "tollPercent": 6.9,
+    "driverSupportStaffPercent": 4.7,
+    "miscellaneousPercent": 4.6
+  },
+  "vehicleTypes": [
+    {
+      "type": "LCV",
+      "label": "Light Commercial Vehicle",
+      "capacityTons": 6,
+      "ptpk": 11.03,
+      "confidence": "high",
+      "notes": "Highest cost segment; suitable for small consignments"
+    },
+    {
+      "type": "Medium Truck",
+      "label": "Medium Truck",
+      "capacityTons": 9,
+      "ptpk": 3.61,
+      "confidence": "high",
+      "notes": "Suitable for medium intercity loads"
+    },
+    {
+      "type": "Heavy Truck",
+      "label": "Heavy Truck",
+      "capacityTons": 18,
+      "ptpk": 2.32,
+      "confidence": "high",
+      "notes": "Suitable for larger payloads"
+    },
+    {
+      "type": "Multi-axle Truck",
+      "label": "Multi-axle Truck",
+      "capacityTons": 35,
+      "ptpk": 2.14,
+      "confidence": "high",
+      "notes": "Full truckload, economies of scale"
+    },
+    {
+      "type": "Heavy-duty Trailer",
+      "label": "Heavy-duty Trailer",
+      "capacityTons": 55,
+      "ptpk": 1.51,
+      "confidence": "high",
+      "notes": "Lowest cost segment; full truckload"
+    }
+  ],
+  "distanceClasses": [
+    { "class": "0-50", "ptpk": 7.14 },
+    { "class": "51-100", "ptpk": 6.77 },
+    { "class": "101-200", "ptpk": 4.51 },
+    { "class": "201-500", "ptpk": 3.31 },
+    { "class": "501-1000", "ptpk": 2.95 },
+    { "class": "1001-1500", "ptpk": 3.07 },
+    { "class": "1501-2500", "ptpk": 3.04 },
+    { "class": ">2500", "ptpk": 2.71 }
+  ]
+}

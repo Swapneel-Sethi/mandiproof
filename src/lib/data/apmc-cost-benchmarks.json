@@ -1,0 +1,39 @@
+{
+  "id": "apmc-cost-benchmarks",
+  "source": "Maharashtra APMC market committee bylaws / tariff sheets",
+  "sourceOrganization": "Government of Maharashtra, Directorate of Marketing / APMC Market Committees",
+  "sourceUrl": "https://apmclasalgaon.com/eng/market-size.php",
+  "retrievedAt": "2026-12-14",
+  "method": "Market committee published tariff / bylaw rates (hamali, tolai/weighing, market fee)",
+  "legalBasis": "Maharashtra Agricultural Produce Marketing (Development and Regulation) Act, 1963 and Rules, 1967; market committee bye-laws",
+  "payerRules": {
+    "hamali": "FARMER",
+    "weighing": "FARMER",
+    "marketFee": "BUYER",
+    "commission": "BUYER"
+  },
+  "markets": [
+    {
+      "market": "Lasalgaon",
+      "district": "Nashik",
+      "commodity": "Onion",
+      "hamaliPerQuintal": 3.40,
+      "weighingPerQuintal": 2.70,
+      "marketFeePercent": 1.00,
+      "commissionPercent": 4.00,
+      "sourceUrl": "https://apmclasalgaon.com/eng/market-size.php",
+      "retrievedAt": "2026-12-14",
+      "confidence": "high",
+      "notes": "Lasalgaon APMC published market charges; hamali and weighing collected from seller; market fee and commission from buyer"
+    }
+  ],
+  "regionalEstimate": {
+    "hamaliPerQuintal": 3.00,
+    "weighingPerQuintal": 2.50,
+    "marketFeePercent": 1.00,
+    "commissionPercent": 3.00,
+    "basis": "Comparable Maharashtra APMC committee charges (Lasalgaon, Nashik region)",
+    "confidence": "low",
+    "notes": "No market-specific tariff available; using regional estimate from published APMC bylaws. Market-specific tariffs should be substituted when verified."
+  }
+}

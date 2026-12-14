@@ -134,6 +134,52 @@ export function userProvided(args: UserArgs): Measure {
   );
 }
 
+export interface EstimatedArgs {
+  label: string;
+  value: number;
+  unit: Unit;
+  sourceName: string;
+  sourceOrganization: string;
+  sourceUrl: string;
+  dataset: string;
+  observationDate?: string;
+  retrievedAt: string;
+  originalValue?: string;
+  transformation: string;
+  calculation: string;
+  inputs?: string[];
+  confidence?: Provenance["confidence"];
+  estimateBasis?: string;
+  uncertaintyRange?: { low: number; high: number };
+  notes?: string;
+  id?: string;
+}
+
+export function estimated(args: EstimatedArgs): Measure {
+  return measure(
+    args.label,
+    args.value,
+    args.unit,
+    {
+      dataClass: "ESTIMATED",
+      sourceName: args.sourceName,
+      sourceOrganization: args.sourceOrganization,
+      sourceUrl: args.sourceUrl,
+      dataset: args.dataset,
+      observationDate: args.observationDate,
+      retrievedAt: args.retrievedAt,
+      originalValue: args.originalValue,
+      unit: args.unit,
+      transformation: args.calculation,
+      calculation: args.calculation,
+      inputs: args.inputs,
+      confidence: args.confidence ?? "medium",
+      notes: args.notes,
+    },
+    args.id,
+  );
+}
+
 export interface DerivedArgs {
   label: string;
   value: number;

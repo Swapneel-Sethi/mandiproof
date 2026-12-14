@@ -17,6 +17,7 @@
 
 import {
   derived,
+  estimated,
   formatDate,
   kgToQuintal,
   observed,
@@ -26,6 +27,11 @@ import {
   unavailable,
   userProvided,
 } from "./measures";
+import {
+  buildCostEstimateProfile,
+  type CostEstimateProfile,
+  type EvidenceMode,
+} from "./costEstimation";
 import {
   buildRelationship,
   findMsambMatch,
@@ -173,6 +179,9 @@ interface BuildArgs {
   quantityQuintal: number;
   gross: Measure;
   distance: Measure;
+  /** Pre-computed cost estimate profile for this market (may be null if no
+   * distance is available). */
+  estimateProfile: CostEstimateProfile | null;
 }
 
 function costComponent(
@@ -198,6 +207,7 @@ function buildComponents({
   quantityQuintal,
   gross,
   distance,
+  estimateProfile,
 }: BuildArgs): {
   components: CostComponent[];
   sellerBorneComponents: CostComponent[];
@@ -211,44 +221,28 @@ function buildComponents({
 
   // --- Transport: FARMER borne. Always applicable when a route exists.
   let transport: Measure;
-  const rate = userProvided({
-    label: "Freight rate",
-    value: inputs.freightRatePerKm ?? 0,
-    unit: "INR_PER_KM",
-    notes: "Rate entered by the farmer for this calculation.",
-    id: `rate:${obs.id}`,
-  });
-
   const marketQuote =
     inputs.quotedFreightTotalsByMarket != null
       ? inputs.quotedFreightTotalsByMarket[obs.market.trim()]
       : undefined;
 
-  if (
-    inputs.freightRatePerKm === null &&
-    (marketQuote === undefined || marketQuote === null)
-  ) {
-    transport = unavailable(
-      "Transport",
-      "INR",
-      "No freight rate or quoted total was entered. Transport is never assumed.",
-      `transport:${obs.id}`,
-    );
-  } else if (distance.value === null) {
-    transport = unavailable(
-      "Transport",
-      "INR",
-      "Freight rate entered, but no road route is available for this market.",
-      `transport:${obs.id}`,
-    );
-  } else {
+  if (inputs.freightRatePerKm !== null && distance.value !== null) {
+    // Farmer-supplied freight rate takes precedence over any estimate.
+    const rate = userProvided({
+      label: "Freight rate",
+      value: inputs.freightRatePerKm,
+      unit: "INR_PER_KM",
+      notes: "Rate entered by the farmer for this calculation.",
+      id: `rate:${obs.id}`,
+    });
+
     let transportValue: number;
     let transportCalc: string;
     if (marketQuote !== undefined && marketQuote !== null) {
       transportValue = roundRupees(marketQuote);
       transportCalc = `Farmer quoted total: ₹${marketQuote} for ${obs.market.trim()}`;
     } else {
-      transportValue = roundRupees(distance.value * inputs.freightRatePerKm!);
+      transportValue = roundRupees(distance.value * inputs.freightRatePerKm);
       transportCalc = `${roundTo(distance.value, 1)} km x ₹${inputs.freightRatePerKm} per km`;
     }
     transport = derived({
@@ -262,19 +256,50 @@ function buildComponents({
       notes: `Route to ${obs.market.trim()}.`,
       id: `transport:${obs.id}`,
     });
+  } else if (estimateProfile?.transport) {
+    // No farmer rate: use the evidence-backed freight estimate.
+    transport = estimated({
+      label: "Transport",
+      value: estimateProfile.transport.value,
+      unit: "INR",
+      sourceName: estimateProfile.transport.sourceName,
+      sourceOrganization: estimateProfile.transport.sourceOrganization,
+      sourceUrl: estimateProfile.transport.sourceUrl,
+      dataset: estimateProfile.transport.dataset,
+      observationDate: estimateProfile.transport.observationDate,
+      retrievedAt: estimateProfile.transport.retrievedAt,
+      originalValue: estimateProfile.transport.originalValue,
+      transformation: estimateProfile.transport.calculation,
+      calculation: estimateProfile.transport.calculation,
+      inputs: estimateProfile.transport.inputs,
+      confidence: estimateProfile.transport.confidence,
+      estimateBasis: estimateProfile.transport.estimateBasis,
+      uncertaintyRange: estimateProfile.transport.uncertaintyRange,
+      notes: estimateProfile.transport.notes,
+      id: `transport:${obs.id}`,
+    });
+  } else if (distance.value === null) {
+    transport = unavailable(
+      "Transport",
+      "INR",
+      "No freight rate or quoted total was entered and no road route is available to estimate transport. Transport is never assumed.",
+      `transport:${obs.id}`,
+    );
+  } else {
+    // Distance is available but no estimate could be produced (should not
+    // happen with current benchmark coverage, but handled defensively).
+    transport = unavailable(
+      "Transport",
+      "INR",
+      "No freight rate or quoted total was entered and no freight estimate could be produced. Transport is never assumed.",
+      `transport:${obs.id}`,
+    );
   }
   components.push(costComponent("transport", COST_LABELS.transport, "FARMER", transport));
 
   // --- Hamali / handling / loading: FARMER borne (Maharashtra APMC practice).
   let hamali: Measure;
-  if (inputs.hamaliPerQuintal === null) {
-    hamali = unavailable(
-      "Hamali / handling / loading",
-      "INR",
-      "No verified hamali rate is integrated and none was entered by the farmer.",
-      `hamali:${obs.id}`,
-    );
-  } else {
+  if (inputs.hamaliPerQuintal !== null) {
     hamali = derived({
       label: "Hamali / handling / loading",
       value: roundRupees(inputs.hamaliPerQuintal * quantityQuintal),
@@ -286,19 +311,41 @@ function buildComponents({
       notes: "Hamali/handling charge per quintal borne by the farmer.",
       id: `hamali:${obs.id}`,
     });
+  } else if (estimateProfile?.hamali) {
+    // No farmer rate: use the evidence-backed APMC hamali estimate.
+    hamali = estimated({
+      label: "Hamali / handling / loading",
+      value: roundRupees(estimateProfile.hamali.value * quantityQuintal),
+      unit: "INR",
+      sourceName: estimateProfile.hamali.sourceName,
+      sourceOrganization: estimateProfile.hamali.sourceOrganization,
+      sourceUrl: estimateProfile.hamali.sourceUrl,
+      dataset: estimateProfile.hamali.dataset,
+      observationDate: estimateProfile.hamali.observationDate,
+      retrievedAt: estimateProfile.hamali.retrievedAt,
+      originalValue: estimateProfile.hamali.originalValue,
+      transformation: estimateProfile.hamali.calculation,
+      calculation: `₹${estimateProfile.hamali.value} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      inputs: estimateProfile.hamali.inputs,
+      confidence: estimateProfile.hamali.confidence,
+      estimateBasis: estimateProfile.hamali.estimateBasis,
+      uncertaintyRange: estimateProfile.hamali.uncertaintyRange,
+      notes: estimateProfile.hamali.notes,
+      id: `hamali:${obs.id}`,
+    });
+  } else {
+    hamali = unavailable(
+      "Hamali / handling / loading",
+      "INR",
+      "No verified hamali rate is integrated and none was entered by the farmer.",
+      `hamali:${obs.id}`,
+    );
   }
   components.push(costComponent("hamali", COST_LABELS.hamali, "FARMER", hamali));
 
   // --- Weighing / measurement: FARMER borne (Maharashtra APMC practice).
   let weighing: Measure;
-  if (inputs.weighingPerQuintal === null) {
-    weighing = unavailable(
-      "Weighing / measurement",
-      "INR",
-      "No verified weighing/measurement rate is integrated and none was entered by the farmer.",
-      `weighing:${obs.id}`,
-    );
-  } else {
+  if (inputs.weighingPerQuintal !== null) {
     weighing = derived({
       label: "Weighing / measurement",
       value: roundRupees(inputs.weighingPerQuintal * quantityQuintal),
@@ -310,6 +357,35 @@ function buildComponents({
       notes: "Weighing/measurement charge per quintal borne by the farmer.",
       id: `weighing:${obs.id}`,
     });
+  } else if (estimateProfile?.weighing) {
+    // No farmer rate: use the evidence-backed APMC weighing estimate.
+    weighing = estimated({
+      label: "Weighing / measurement",
+      value: roundRupees(estimateProfile.weighing.value * quantityQuintal),
+      unit: "INR",
+      sourceName: estimateProfile.weighing.sourceName,
+      sourceOrganization: estimateProfile.weighing.sourceOrganization,
+      sourceUrl: estimateProfile.weighing.sourceUrl,
+      dataset: estimateProfile.weighing.dataset,
+      observationDate: estimateProfile.weighing.observationDate,
+      retrievedAt: estimateProfile.weighing.retrievedAt,
+      originalValue: estimateProfile.weighing.originalValue,
+      transformation: estimateProfile.weighing.calculation,
+      calculation: `₹${estimateProfile.weighing.value} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      inputs: estimateProfile.weighing.inputs,
+      confidence: estimateProfile.weighing.confidence,
+      estimateBasis: estimateProfile.weighing.estimateBasis,
+      uncertaintyRange: estimateProfile.weighing.uncertaintyRange,
+      notes: estimateProfile.weighing.notes,
+      id: `weighing:${obs.id}`,
+    });
+  } else {
+    weighing = unavailable(
+      "Weighing / measurement",
+      "INR",
+      "No verified weighing/measurement rate is integrated and none was entered by the farmer.",
+      `weighing:${obs.id}`,
+    );
   }
   components.push(costComponent("weighing", COST_LABELS.weighing, "FARMER", weighing));
 
@@ -519,6 +595,21 @@ export function computeDecision(
     });
 
     const distance = distanceMeasure(obs, routes, inputs.originLabel);
+    const estimateProfile = distance.value != null
+      ? buildCostEstimateProfile({
+          distanceKm: distance.value,
+          quantityKg: inputs.quantityKg,
+          quantityQuintal,
+          commodity: obs.commodity,
+          market: obs.market,
+          district: obs.district,
+          userProvided: {
+            transport: inputs.freightRatePerKm,
+            hamali: inputs.hamaliPerQuintal,
+            weighing: inputs.weighingPerQuintal,
+          },
+        })
+      : null;
     const {
       components,
       sellerBorneComponents,
@@ -535,6 +626,7 @@ export function computeDecision(
       quantityQuintal,
       gross,
       distance,
+      estimateProfile,
     });
 
     const netRealization =
@@ -602,6 +694,8 @@ export function computeDecision(
       sourceStatus: relationship.status,
       eligibleForDefinitiveRanking: relationship.eligibleForDefinitiveRanking,
       sourceRelationship: relationship,
+      evidenceMode: estimateProfile?.evidenceMode ?? "USER_PROVIDED",
+      estimateProfile: estimateProfile ?? undefined,
     };
 
     if (calculationStatus === "COMPLETE") {
@@ -846,6 +940,8 @@ function emptyComparison(
     sourceStatus: "SINGLE_SOURCE",
     eligibleForDefinitiveRanking: true,
     sourceRelationship: undefined,
+    evidenceMode: "USER_PROVIDED",
+    estimateProfile: undefined,
   };
 }
 

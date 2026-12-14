@@ -79,9 +79,26 @@ function makeLocation(name: string): MarketLocation {
   };
 }
 
-function routeTableFor(markets: MarketLocation[]): RouteTable {
+function routeTableFor(
+  markets: MarketLocation[],
+  distances: Record<string, number | null> = {},
+): RouteTable {
   const table: RouteTable = {};
   for (const market of markets) {
+    const explicit = distances[market.name];
+    if (explicit !== undefined) {
+      table[market.name] = {
+        market: market.name,
+        distanceKm: explicit,
+        provenance: {
+          dataClass: explicit === null ? "UNAVAILABLE" : "DERIVED",
+          sourceName: "Test route table",
+          sourceOrganization: "Test",
+          unit: "KM",
+        },
+      };
+      continue;
+    }
     table[market.name] = {
       market: market.name,
       distanceKm: 100,
@@ -592,10 +609,16 @@ describe("Net provenance wording", () => {
 
   it("PARTIAL net remains provisional", () => {
     const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
-    const decision = decisionWith(
-      [obs],
-      [],
+    const snapshot = makeSnapshot([obs]);
+    const routes = routeTableFor(Object.values(snapshot.markets), {
+      [obs.market]: null,
+    });
+    const msambIndex = indexMsambByIdentity([]);
+    const decision = computeDecision(
+      snapshot,
       completeInputs({ freightRatePerKm: null }), // transport missing → PARTIAL
+      routes,
+      msambIndex,
     );
     const row = decision.partialRanked[0];
     expect(row!.calculationStatus).toBe("PARTIAL");

@@ -88,6 +88,57 @@ export const SOURCE_STATUS_LABEL: Record<SourceStatus, string> = {
 };
 
 /**
+ * Evidence mode for a market's cost calculation. Describes whether the
+ * farmer-borne cost components are observed/user-provided (verified),
+ * estimated from benchmark evidence, or a mix.
+ */
+export type EvidenceMode =
+  | "VERIFIED"
+  | "ESTIMATED"
+  | "MIXED"
+  | "USER_PROVIDED";
+
+export const EVIDENCE_MODE_LABEL: Record<EvidenceMode, string> = {
+  VERIFIED: "Verified costs",
+  ESTIMATED: "Estimated costs",
+  MIXED: "Mixed (observed + estimated)",
+  USER_PROVIDED: "Your costs",
+};
+
+/** A single estimated cost component with full provenance. */
+export interface CostEstimate {
+  key: "transport" | "hamali" | "weighing";
+  label: string;
+  value: number;
+  unit: Unit;
+  dataClass: "ESTIMATED";
+  sourceName: string;
+  sourceOrganization: string;
+  sourceUrl: string;
+  dataset: string;
+  observationDate?: string;
+  retrievedAt: string;
+  originalValue: string;
+  transformation: string;
+  calculation: string;
+  inputs: string[];
+  confidence: "high" | "medium" | "low";
+  estimateBasis: string;
+  uncertaintyRange?: { low: number; high: number };
+  notes: string;
+}
+
+/** The complete estimate profile for one market. */
+export interface CostEstimateProfile {
+  transport: CostEstimate | null;
+  hamali: CostEstimate | null;
+  weighing: CostEstimate | null;
+  evidenceMode: EvidenceMode;
+  estimatedComponents: CostEstimate[];
+  verifiedComponents: string[];
+}
+
+/**
  * A conflicting source value preserved alongside the primary observation.
  */
 export interface ConflictingSource {
@@ -405,6 +456,16 @@ export interface MarketComparison {
    * considered for this observation.
    */
   sourceRelationship?: SourceRelationship;
+  /**
+   * Evidence mode for the market's cost calculation. Describes whether the
+   * farmer-borne costs are observed/user-provided (verified), estimated from
+   * benchmark evidence, or a mix. A market can be COMPLETE + ESTIMATED and
+   * still produce a best estimated net realization.
+   */
+  evidenceMode: EvidenceMode;
+  /** Detailed per-component cost estimates, present when any farmer-borne
+   * cost was estimated rather than observed or user-provided. */
+  estimateProfile?: CostEstimateProfile;
 }
 
 /**

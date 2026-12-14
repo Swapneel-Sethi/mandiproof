@@ -240,21 +240,28 @@ describe("seller borne cost model", () => {
 describe("missing data never becomes zero", () => {
   it("missing transport means no definitive winner", () => {
     const markets = marketsFor("Onion");
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: null }), routes);
-    // No seller-borne costs established → no definitive winner.
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: null }),
+      routes,
+    );
+    // No route for any market → transport unavailable → PARTIAL → no winner.
     expect(decision.winner).toBeNull();
     expect(decision.definitiveRanked).toHaveLength(0);
   });
 
   it("missing hamali means no definitive winner", () => {
     const markets = marketsFor("Onion");
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
     const decision = computeDecision(
       snapshot,
       baseInputs({ hamaliPerQuintal: null }),
       routes,
     );
+    // No route for any market → transport unavailable → PARTIAL → no winner.
     expect(decision.winner).toBeNull();
     expect(decision.definitiveRanked).toHaveLength(0);
   });
@@ -373,14 +380,18 @@ describe("calculation status", () => {
 
   it("no definitive winner when a seller borne cost is missing", () => {
     const markets = marketsFor("Onion");
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
     const decision = computeDecision(
       snapshot,
-      baseInputs({ hamaliPerQuintal: null }),
+      baseInputs({ freightRatePerKm: null, hamaliPerQuintal: 10 }),
       routes,
     );
+    // With no route for any market, transport is unavailable → PARTIAL → no definitive winner.
     expect(decision.winner).toBeNull();
     expect(decision.definitiveRanked).toHaveLength(0);
+    // All markets are partial.
+    expect(decision.partialRanked.length).toBeGreaterThan(0);
   });
 });
 
@@ -402,14 +413,19 @@ describe("ranking and winner selection", () => {
 
   it("does not rank partial markets as definitive winners", () => {
     const markets = marketsFor("Onion");
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
     const decision = computeDecision(
       snapshot,
-      baseInputs({ hamaliPerQuintal: null }),
+      baseInputs({ freightRatePerKm: null, hamaliPerQuintal: null }),
       routes,
     );
+    // With no route for any market, transport is unavailable → all PARTIAL → no definitive winner.
+    expect(decision.winner).toBeNull();
     expect(decision.definitiveRanked).toHaveLength(0);
     expect(decision.partialRanked.length).toBeGreaterThan(0);
+    // All partial markets have rank null.
+    expect(decision.partialRanked.every((r) => r.rank === null)).toBe(true);
   });
 
   it("produces the same result when run twice", () => {
@@ -555,18 +571,24 @@ describe("empty and sparse data", () => {
 describe("cost spectrum", () => {
   it("reports a real range when a component exists and null when it does not", () => {
     const markets = marketsFor("Onion");
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const noRouteTable = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
+    const routeTable = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
 
     const withoutRate = computeDecision(
       snapshot,
       baseInputs({ freightRatePerKm: null }),
-      routes,
+      noRouteTable,
     );
     const transportEntry = withoutRate.costSpectrum.find((e) => e.key === "transport")!;
     expect(transportEntry.min).toBeNull();
     expect(transportEntry.availableInMarkets).toBe(0);
 
-    const withRate = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
+    const withRate = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18 }),
+      routeTable,
+    );
     const transportWithRate = withRate.costSpectrum.find((e) => e.key === "transport")!;
     expect(transportWithRate.min).not.toBeNull();
     expect(transportWithRate.max! > transportWithRate.min!).toBe(true);
@@ -650,6 +672,9 @@ describe("grade comparability", () => {
       snapshot.observations.filter((o) => o.commodity === "Wheat").map((o) => o.grade),
     );
     if (grades.size <= 1) return;
+    const markets = marketsFor("Wheat");
+    const noRoute = Object.fromEntries(markets.map((m) => [m.name.trim(), null]));
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, noRoute);
     const decision = computeDecision(
       snapshot,
       baseInputs({
@@ -660,10 +685,10 @@ describe("grade comparability", () => {
       }),
       routes,
     );
-    // With missing freight rate, all markets are partial and no winner exists
+    // With no route for any market, transport is unavailable → PARTIAL → no winner.
     expect(decision.winner).toBeNull();
     expect(decision.definitiveRanked).toHaveLength(0);
-    // All eligible markets remain visible across grade groups
+    // All eligible markets remain visible across grade groups.
     expect(
       decision.definitiveRanked.length + decision.partialRanked.length,
     ).toBeGreaterThan(0);
