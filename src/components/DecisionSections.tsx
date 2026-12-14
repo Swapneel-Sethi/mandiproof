@@ -797,24 +797,10 @@ export function AssumptionPanel({
       <div className="mt-4 rounded-lg border border-hairline p-4">
         <h3 className="text-label-md text-ink">Farmer-borne costs</h3>
         <p className="mt-1 text-caption text-muted">
-          These costs are borne by you (the farmer) and reduce your net realization.
+          Transport is estimated automatically from the road route and evidence-backed freight benchmarks. You do not need to enter a freight rate.
+          Other optional seller-side costs can be entered when you know the real rate.
         </p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label htmlFor="rate" className="field-label">
-              Freight rate (₹ per km)
-            </label>
-            <input
-              id="rate"
-              name="rate"
-              type="number"
-              min="0"
-              step="0.5"
-              defaultValue={inputs.freightRatePerKm ?? ""}
-              placeholder="Not entered"
-              className="field"
-            />
-          </div>
           <div>
             <label htmlFor="hamali" className="field-label">
               Hamali / handling (₹ per quintal)
@@ -910,8 +896,7 @@ export function AssumptionPanel({
       </div>
 
       <p className="mt-3 max-w-prose text-caption text-muted">
-        Blank means unavailable, not zero. Leaving freight blank removes transport from
-        the comparison and says so, because a transport cost is never assumed.
+        Blank means unavailable, not zero. Transport is never left for the farmer to estimate per kilometre; MandiProof estimates it automatically from the selected origin, road distance, quantity and its documented freight benchmark.
       </p>
     </section>
   );
