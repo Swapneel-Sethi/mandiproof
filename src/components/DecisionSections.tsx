@@ -30,50 +30,113 @@ export function SectionHeading({
 export function WinnerCard({ decision }: { decision: Decision }) {
   const winner = decision.winner;
   if (!winner) {
-    // Source-conflicted markets are economically complete but ineligible for
-    // definitive ranking. Do not describe this as missing seller cost data.
     const conflictedComplete = decision.conflictedMarkets.filter(
       (r) => r.calculationStatus === "COMPLETE",
     );
+
     if (conflictedComplete.length > 0) {
       return (
         <section aria-labelledby="winner-heading" className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
           <p className="text-title-md">No definitive winner — source conflict</p>
           <p className="mt-2 max-w-prose text-body-md text-canvas/80">
             The seller-side cost calculation is complete for the compared
-            markets, but{" "}
-            <span className="font-medium">
-              the observed price conflicts with an independent source
-            </span>
-            . MandiProof will not declare a winner until the discrepancy is
-            resolved. The conflicting market remains visible below; neither
-            source is silently preferred.
+            markets, but the observed price conflicts with an independent source.
+            MandiProof will not declare a winner until the discrepancy is resolved.
           </p>
         </section>
       );
     }
+
     if (decision.comparisonStatus === "CROSS_VARIETY") {
       return (
         <section aria-labelledby="winner-heading" className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
           <p className="text-title-md">Like for like comparison required</p>
           <p className="mt-2 max-w-prose text-body-md text-canvas/80">
             The verified data contains multiple varieties for this commodity.
-            MandiProof will not declare a winner across different varieties.{" "}
-            <span className="font-medium">Select a variety</span> to compare
-            markets correctly.
+            MandiProof will not declare a winner across different varieties.
+            Select a variety to compare markets correctly.
           </p>
         </section>
       );
     }
+
+    // The engine already computes partial markets in provisional order using
+    // net-after-known-seller-costs. Show that useful information instead of
+    // presenting an honest PARTIAL state as if the whole comparison were broken.
+    if (decision.comparisonStatus === "PARTIAL" && decision.partialRanked.length > 0) {
+      const best = decision.partialRanked[0];
+      const provisionalValue = best.netAfterKnownSellerCosts?.value ?? null;
+      const missingCosts = best.missingSellerCosts;
+
+      return (
+        <section aria-labelledby="provisional-heading" className="rounded-lg bg-surface-dark px-6 py-7 text-canvas sm:px-8">
+          <p className="text-caption uppercase tracking-wider text-white/70">
+            Best available provisional estimate
+          </p>
+          <h2 id="provisional-heading" className="mt-1 text-display-md text-white">
+            {best.market}
+          </h2>
+          <p className="mt-1 text-body-md text-white/75">
+            {best.district} district · this is not a definitive winner because some
+            farmer-borne costs are still unavailable.
+          </p>
+
+          <div className="mt-6 grid gap-5 sm:grid-cols-3">
+            <div>
+              <p className="text-caption uppercase tracking-wider text-white/60">
+                Net after known seller costs
+              </p>
+              <p className="tnum text-display-md text-white">
+                {provisionalValue == null ? "Unavailable" : formatInr(provisionalValue)}
+              </p>
+              <p className="mt-1 text-caption text-white/70">
+                Provisional only
+              </p>
+            </div>
+            <div>
+              <p className="text-caption uppercase tracking-wider text-white/60">
+                Missing costs
+              </p>
+              <p className="text-body-md text-white">
+                {missingCosts.length > 0 ? missingCosts.join(", ") : "None"}
+              </p>
+            </div>
+            <div>
+              <p className="text-caption uppercase tracking-wider text-white/60">
+                Observed gross
+              </p>
+              <p className="tnum text-display-md text-white">
+                {best.gross.value == null ? "Unavailable" : formatInr(best.gross.value)}
+              </p>
+              <p className="mt-1 text-caption text-white/70">
+                {formatNumber(best.observation.modalPrice)} per quintal observed
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-6 border-t border-white/20 pt-4 text-body-md text-white/85">
+            Enter the actual hamali and weighing rates you know in{" "}
+            <a
+              href="#assumptions-heading"
+              className="font-medium text-white underline underline-offset-2"
+            >
+              Change assumptions
+            </a>{" "}
+            below to obtain a definitive ranking. MandiProof will not invent these
+            costs when no defensible tariff evidence exists.
+          </p>
+        </section>
+      );
+    }
+
     return (
       <div className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
         <p className="text-title-md">No market could be ranked</p>
         <p className="mt-2 max-w-prose text-body-md text-canvas/80">
-          Every candidate market is missing something required for a comparison.
-          Transport may be estimated from road-distance benchmarks, but hamali
-          and/or weighing charges have no published tariff for these markets and
-          were not entered by the farmer. Enter cost overrides or select a market
-          with published APMC tariffs to get a definitive ranking.
+          Every candidate market is missing something required for a comparison,
+          or no candidate market has enough information to produce even a
+          provisional comparison. MandiProof does not fill missing economic data
+          with a guess.
         </p>
       </div>
     );
@@ -81,11 +144,12 @@ export function WinnerCard({ decision }: { decision: Decision }) {
 
   const rankedCount = decision.definitiveRanked.length;
 
-  const evidenceLabel = winner?.evidenceMode === "ESTIMATED"
-    ? "Best estimated net realization"
-    : winner?.evidenceMode === "MIXED"
-    ? "Estimated net realization"
-    : "Best net realization";
+  const evidenceLabel =
+    winner.evidenceMode === "ESTIMATED"
+      ? "Best estimated net realization"
+      : winner.evidenceMode === "MIXED"
+      ? "Estimated net realization"
+      : "Best net realization";
 
   return (
     <section aria-labelledby="winner-heading" className="rounded-lg bg-forest px-6 py-7 text-white sm:px-8">
@@ -124,7 +188,7 @@ export function WinnerCard({ decision }: { decision: Decision }) {
               : winner.calculationStatus === "COMPLETE"
               ? "Derived from observed price and known seller costs"
               : winner.calculationStatus === "PARTIAL"
-              ? "Partial – some seller costs are not established"
+              ? "Partial — some seller costs are not established"
               : "Insufficient data"}
           </p>
         </div>
@@ -171,24 +235,25 @@ export function WinnerCard({ decision }: { decision: Decision }) {
         </div>
       </div>
 
-      {decision.runnerUp && winner.netRealization?.value != null && decision.runnerUp.netRealization?.value != null && (
-        <p className="mt-6 border-t border-white/20 pt-4 text-body-md text-white/85">
-          Beats {decision.runnerUp.market} by{" "}
-          <strong className="font-medium text-white">
-            {formatInr(
-              roundRupees(
-                winner.netRealization.value -
-                  decision.runnerUp.netRealization.value,
-              ),
-            )}
-          </strong>{" "}
-          on the same quantity and the same seller-borne cost assumptions.
-        </p>
-      )}
+      {decision.runnerUp &&
+        winner.netRealization?.value != null &&
+        decision.runnerUp.netRealization?.value != null && (
+          <p className="mt-6 border-t border-white/20 pt-4 text-body-md text-white/85">
+            Beats {decision.runnerUp.market} by{" "}
+            <strong className="font-medium text-white">
+              {formatInr(
+                roundRupees(
+                  winner.netRealization.value -
+                    decision.runnerUp.netRealization.value,
+                ),
+              )}
+            </strong>{" "}
+            on the same quantity and the same seller-borne cost assumptions.
+          </p>
+        )}
     </section>
   );
 }
-
 export function CaveatList({ caveats }: { caveats: string[] }) {
   if (caveats.length === 0) return null;
   return (
