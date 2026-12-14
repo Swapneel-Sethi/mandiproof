@@ -98,7 +98,12 @@ describe("estimateHamaliAndWeighing - market-specific tariffs only", () => {
     expect(result.hamali!.value).toBe(680); // ₹3.40 × 200 quintals = ₹680
     expect(result!.hamali!.unit).toBe("INR");
     expect(result!.hamali!.originalValue).toContain("₹3.40 per quintal");
-    expect(result!.hamali!.sourceName).toContain("Maharashtra APMC market committee bylaws");
+    expect(result!.hamali!.sourceName).toBe("Agricultural Produce Market Committee, Lasalgaon");
+    expect(result!.hamali!.sourceOrganization).toBe("Agricultural Produce Market Committee, Lasalgaon");
+    expect(result!.hamali!.sourceUrl).toBe("https://apmclasalgaon.com/eng/market-size.php");
+    expect(result!.hamali!.observationDate).toBeUndefined();
+    expect(result!.hamali!.retrievedAt).toBe("2026-12-14");
+    expect(result!.hamali!.evidenceAgeClass).toBe("UNKNOWN");
     expect(result!.hamali!.estimateBasis).toContain("APMC market committee tariff / bye-law rate");
 
     expect(result.weighing).not.toBeNull();
@@ -258,5 +263,183 @@ describe("CostEstimate unit semantics", () => {
     expect(result.weighing!.originalValue).toBe("₹2.70 per quintal");
     expect(result.weighing!.value).toBe(540); // ₹2.70 × 200 quintals
     expect(result.weighing!.calculation).toContain("per quintal × 200 quintals");
+  });
+});
+
+describe("Issue 1 - Record level provenance", () => {
+  it("1. Exact Pune Onion benchmark preserves CCI URL", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Pune",
+      district: "Pune",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    expect(result.hamali).not.toBeNull();
+    expect(result!.hamali!.sourceUrl).toBe("https://www.cci.gov.in/images/marketstudie/en/docs1652438188.pdf");
+    expect(result!.hamali!.sourceOrganization).toBe("Competition Commission of India");
+    expect(result!.hamali!.sourceName).toBe("Competition Commission of India");
+  });
+
+  it("2. Exact Pune Onion benchmark preserves observationDate 2012", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Pune",
+      district: "Pune",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    expect(result!.hamali!.observationDate).toBe("2012");
+  });
+
+  it("3. Exact Lasalgaon benchmark preserves its own source metadata", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Lasalgaon",
+      district: "Nashik",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    expect(result!.hamali!.sourceUrl).toBe("https://apmclasalgaon.com/eng/market-size.php");
+    expect(result!.hamali!.sourceOrganization).toBe("Agricultural Produce Market Committee, Lasalgaon");
+    expect(result!.hamali!.observationDate).toBeUndefined();
+    expect(result!.hamali!.retrievedAt).toBe("2026-12-14");
+    expect(result!.hamali!.evidenceAgeClass).toBe("UNKNOWN");
+    expect(result!.hamali!.confidence).toBe("high");
+  });
+});
+
+describe("Issue 2 - Historical data classification", () => {
+  it("4. A historical benchmark is visibly classified as historical", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Pune",
+      district: "Pune",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    expect(result!.hamali!.evidenceAgeClass).toBe("HISTORICAL");
+    expect(result!.hamali!.observationDate).toBe("2012");
+  });
+
+  it("4b. Lasalgaon with no observation date is classified UNKNOWN", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Lasalgaon",
+      district: "Nashik",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    expect(result!.hamali!.evidenceAgeClass).toBe("UNKNOWN");
+    expect(result!.hamali!.observationDate).toBeUndefined();
+  });
+});
+
+describe("Issue 3 - Geographic comparability", () => {
+  const nashikLocations = {
+    Nashik: { latitude: 19.9975, longitude: 73.7898 },
+    Kolhapur: { latitude: 16.7050, longitude: 74.2433 },
+  };
+
+  it("5. Regional estimation excludes distant markets outside geographic threshold", () => {
+    // Nashik target has no exact "Nashik" market record.
+    // Same-district Nashik markets: Lasalgaon, Pimpalgaon Baswant, Yeola, Washi.
+    // Kolhapur (~380km from Nashik) is outside 150km threshold and must be excluded.
+    const result = estimateHamaliAndWeighing({
+      market: "Nashik",
+      district: "Nashik",
+      commodity: "Onion",
+      quantityQuintal: 200,
+      marketLocations: nashikLocations,
+    });
+    expect(result.hamali).not.toBeNull();
+    const sources = result!.hamali!.contributingSources!;
+    const markets = sources.map((s) => s.market);
+    expect(markets).not.toContain("Kolhapur");
+    // Same-district markets should be present
+    expect(markets).toContain("Lasalgaon");
+    expect(markets).toContain("Pimpalgaon Baswant");
+  });
+
+  it("6. Regional estimate exposes every contributing source URL", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Nashik",
+      district: "Nashik",
+      commodity: "Onion",
+      quantityQuintal: 200,
+      marketLocations: nashikLocations,
+    });
+    const sources = result!.hamali!.contributingSources!;
+    expect(sources.length).toBeGreaterThan(0);
+    for (const src of sources) {
+      expect(src.sourceUrl).toBeDefined();
+      expect(src.sourceUrl.length).toBeGreaterThan(0);
+      expect(src.market).toBeDefined();
+      expect(src.district).toBeDefined();
+      expect(src.rate).toBeDefined();
+      expect(src.sourceOrganization).toBeDefined();
+      expect(src.sourceTier).toBeDefined();
+      expect(src.retrievedAt).toBeDefined();
+      expect(src.confidence).toBeDefined();
+    }
+  });
+
+  it("7. Regional estimate exposes every contributing observation date", () => {
+    const result = estimateHamaliAndWeighing({
+      market: "Nashik",
+      district: "Nashik",
+      commodity: "Onion",
+      quantityQuintal: 200,
+      marketLocations: nashikLocations,
+    });
+    const sources = result!.hamali!.contributingSources!;
+    expect(sources.length).toBeGreaterThan(0);
+    for (const src of sources) {
+      expect(src.observationDate).toBeDefined();
+      // CCI records have observationDate "2012"; Lasalgaon has null (no date recorded)
+      expect(["2012", null]).toContain(src.observationDate);
+    }
+  });
+
+  it("8. Target district affects comparator selection", () => {
+    // Pune district target: Pune has exact match → no regional estimate needed
+    // But for a market in Ahmednagar district without exact record:
+    const ahmednagarLocations = {
+      Ahmednagar: { latitude: 19.1000, longitude: 74.7500 },
+      Kolhapur: { latitude: 16.7050, longitude: 74.2433 },
+    };
+    const result = estimateHamaliAndWeighing({
+      market: "Shrirampur",
+      district: "Ahmednagar",
+      commodity: "Onion",
+      quantityQuintal: 200,
+      marketLocations: ahmednagarLocations,
+    });
+    expect(result.hamali).not.toBeNull();
+    const sources = result!.hamali!.contributingSources!;
+    const markets = sources.map((s) => s.market);
+    // Same-district Ahmednagar markets: Ahmednagar, Sangamner
+    expect(markets).toContain("Ahmednagar");
+    expect(markets).toContain("Sangamner");
+    // Kolhapur (~430km from Ahmednagar) is outside 150km → excluded
+    expect(markets).not.toContain("Kolhapur");
+  });
+
+  it("9. Mixed historical/current regional evidence is explicitly labelled", () => {
+    // Kolhapur has observationDate 2025-04-09 (CURRENT), others are 2012 (HISTORICAL).
+    // For a target with no same-district and no nearby markets, historical fallback
+    // includes all CCI records → classified HISTORICAL because any historical source
+    // makes the estimate HISTORICAL.
+    const farLocations = {
+      Nagpur: { latitude: 21.1498, longitude: 79.0821 },
+      Kolhapur: { latitude: 16.7050, longitude: 74.2433 },
+    };
+    const result = estimateHamaliAndWeighing({
+      market: "Nagpur",
+      district: "Nagpur",
+      commodity: "Onion",
+      quantityQuintal: 200,
+      marketLocations: farLocations,
+    });
+    expect(result.hamali).not.toBeNull();
+    // Nagpur has no same-district onion records, Kolhapur is ~550km away (excluded)
+    // So historical fallback kicks in with all 2012 CCI records → HISTORICAL
+    expect(result!.hamali!.evidenceAgeClass).toBe("HISTORICAL");
+    expect(result!.hamali!.notes).toContain("historical");
   });
 });

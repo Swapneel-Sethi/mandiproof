@@ -126,6 +126,20 @@ export interface CostEstimate {
   estimateBasis: string;
   uncertaintyRange?: { low: number; high: number };
   notes: string;
+  /** Age classification of the underlying evidence. */
+  evidenceAgeClass?: "CURRENT" | "HISTORICAL" | "UNKNOWN";
+  /** For regional estimates: every contributing source record, machine readable. */
+  contributingSources?: Array<{
+    market: string;
+    district: string;
+    rate: number;
+    sourceUrl: string;
+    sourceOrganization: string;
+    sourceTier: string;
+    observationDate: string | null;
+    retrievedAt: string;
+    confidence: string;
+  }>;
 }
 
 /** The complete estimate profile for one market. */
@@ -176,6 +190,9 @@ export interface Provenance {
   sourceStatus?: SourceStatus;
   /** Conflicting source value preserved alongside the primary observation. */
   conflictingSource?: ConflictingSource;
+  /** Age classification of the underlying evidence. CURRENT = recent observation,
+   * HISTORICAL = older observation (e.g. CCI 2012 table), UNKNOWN = no observation date. */
+  evidenceAgeClass?: "CURRENT" | "HISTORICAL" | "UNKNOWN";
 }
 
 /** A number that cannot exist without its provenance. */

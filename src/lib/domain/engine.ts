@@ -331,6 +331,7 @@ function buildComponents({
       inputs: estimateProfile.hamali.inputs,
       confidence: estimateProfile.hamali.confidence,
       estimateBasis: estimateProfile.hamali.estimateBasis,
+      evidenceAgeClass: estimateProfile.hamali.evidenceAgeClass,
       uncertaintyRange: estimateProfile.hamali.uncertaintyRange,
       notes: estimateProfile.hamali.notes,
       id: `hamali:${obs.id}`,
@@ -379,6 +380,7 @@ function buildComponents({
       inputs: estimateProfile.weighing.inputs,
       confidence: estimateProfile.weighing.confidence,
       estimateBasis: estimateProfile.weighing.estimateBasis,
+      evidenceAgeClass: estimateProfile.weighing.evidenceAgeClass,
       uncertaintyRange: estimateProfile.weighing.uncertaintyRange,
       notes: estimateProfile.weighing.notes,
       id: `weighing:${obs.id}`,
@@ -607,6 +609,7 @@ export function computeDecision(
           commodity: obs.commodity,
           market: obs.market,
           district: obs.district,
+          marketLocations: snapshot.markets,
           userProvided: {
             transport: inputs.freightRatePerKm,
             hamali: inputs.hamaliPerQuintal,

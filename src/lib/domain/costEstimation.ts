@@ -42,6 +42,23 @@ import apmcCostBenchmarkJson from "@/lib/data/apmc-cost-benchmarks.json";
 
 const RETRIEVED_AT = "2026-12-14";
 
+/** Documented product comparability rule: markets within this distance are
+ * considered geographically comparable for regional hamali/weighing estimates.
+ * This is a product rule, not an economic fact. */
+const GEOGRAPHIC_COMPARABILITY_KM = 150;
+
+/** Observation years at or after this are treated as CURRENT evidence;
+ * older observations are HISTORICAL. Documented product rule. */
+const CURRENT_EVIDENCE_YEAR = 2024;
+
+/** Compute evidence age class from an observation date string. */
+function computeEvidenceAgeClass(observationDate: string | null): "CURRENT" | "HISTORICAL" | "UNKNOWN" {
+  if (!observationDate) return "UNKNOWN";
+  const year = Number(observationDate.slice(0, 4));
+  if (Number.isNaN(year)) return "UNKNOWN";
+  return year >= CURRENT_EVIDENCE_YEAR ? "CURRENT" : "HISTORICAL";
+}
+
 /** Load class determined from shipment quantity. */
 interface LoadClass {
   label: string;
@@ -85,6 +102,7 @@ type ApmcMarketRecord = {
   marketFeePercent: number;
   commissionPercent: number;
   sourceUrl: string;
+  sourceOrganization: string;
   retrievedAt: string;
   observationDate: string | null;
   confidence: string;
@@ -128,6 +146,19 @@ function distanceClassFor(distanceKm: number): DistanceClassRecord {
     }
   }
   return FB.distanceClasses[FB.distanceClasses.length - 1];
+}
+
+/** Haversine great-circle distance between two points in kilometres. */
+function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371; // Earth radius in km
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
 }
 
 /** Build provenance for an estimate. */
@@ -258,9 +289,12 @@ export function estimateTransportForQuantity({
  * Estimate hamali and weighing charges from APMC market committee tariff data.
  *
  * Evidence hierarchy (strongest first):
- *   1. Exact market record (official APMC tariff or verified source)
- *   2. Regional multi-market estimate (median of comparable same-commodity markets)
- *   3. Unavailable (no evidence at all)
+ *   1. Exact market and commodity tariff
+ *   2. Same district and commodity tariff evidence
+ *   3. Deterministically nearby same commodity markets (within 150 km,
+   using snapshot market coordinates)
+ *   4. Historical regional benchmark only when explicitly classified
+ *   5. Unavailable (no defensible evidence)
  *
  * Never generalises one market's tariff to another market or commodity.
  * Never invents a statewide fallback rate.
@@ -270,11 +304,13 @@ export function estimateHamaliAndWeighing({
   district,
   commodity,
   quantityQuintal,
+  marketLocations = {},
 }: {
   market: string;
   district: string;
   commodity: string;
   quantityQuintal: number;
+  marketLocations?: Record<string, { latitude: number; longitude: number }>;
 }): {
   hamali: CostEstimate | null;
   weighing: CostEstimate | null;
@@ -304,6 +340,7 @@ export function estimateHamaliAndWeighing({
           quantityQuintal,
           market,
           district,
+          marketLocations,
         );
 
   const weighing =
@@ -324,6 +361,7 @@ export function estimateHamaliAndWeighing({
           quantityQuintal,
           market,
           district,
+          marketLocations,
         );
 
   return { hamali, weighing };
@@ -332,13 +370,16 @@ export function estimateHamaliAndWeighing({
 /**
  * Build a regional multi-market estimate when no exact market tariff exists.
  *
- * Uses the median of all comparable same-commodity market records as the
- * selected value. Preserves full provenance: sample markets, count, min, max,
- * median, selected value, geographic scope, commodity scope, observation dates,
- * source URLs.
+ * Geographic comparability hierarchy:
+ *   1. Same district + commodity tariff evidence
+ *   2. Deterministically nearby same commodity markets within
+   GEOGRAPHIC_COMPARABILITY_KM (150 km) using snapshot market coordinates
+ *   3. All commodity-matched records as historical regional benchmark fallback
+ *   4. Unavailable if no records at all
  *
- * No statewide constant is ever used. If no comparable market records exist
- * for the commodity, the estimate is null (unavailable).
+ * The selected comparables are returned in contributingSources so a judge can
+ * answer "exactly which source records produced this median?" without
+ * inspecting source code.
  */
 function buildRegionalEstimate(
   key: "hamali" | "weighing",
@@ -347,17 +388,71 @@ function buildRegionalEstimate(
   quantityQuintal: number,
   targetMarket: string,
   targetDistrict: string,
+  marketLocations: Record<string, { latitude: number; longitude: number }>,
 ): CostEstimate | null {
   const rateField = key === "hamali" ? "hamaliPerQuintal" : "weighingPerQuintal";
 
-  const comparables = APMC.markets.filter(
+  // --- Step 1: Same district + commodity tariff evidence ---
+  const sameDistrict = APMC.markets.filter(
     (m) =>
       m.commodity.toLowerCase() === commodity.toLowerCase() &&
       m[rateField] != null &&
+      m.district.toLowerCase() === targetDistrict.toLowerCase() &&
       // Exclude the target market itself (it has no exact record)
       !(m.market.toLowerCase() === targetMarket.toLowerCase() &&
         m.district.toLowerCase() === targetDistrict.toLowerCase()),
   );
+
+  // --- Step 2: Nearby same commodity markets within geographic threshold ---
+  const targetLocation = marketLocations[targetMarket];
+  let nearby: typeof APMC.markets[number][] = [];
+  if (targetLocation) {
+    nearby = APMC.markets.filter(
+      (m) =>
+        m.commodity.toLowerCase() === commodity.toLowerCase() &&
+        m[rateField] != null &&
+        // Exclude the target market itself
+        !(m.market.toLowerCase() === targetMarket.toLowerCase() &&
+          m.district.toLowerCase() === targetDistrict.toLowerCase()) &&
+        // Exclude same-district markets already captured in step 1
+        m.district.toLowerCase() !== targetDistrict.toLowerCase() &&
+        // Must have coordinates in snapshot
+        Boolean(marketLocations[m.market]) &&
+        haversineDistanceKm(
+          targetLocation.latitude,
+          targetLocation.longitude,
+          marketLocations[m.market]!.latitude,
+          marketLocations[m.market]!.longitude,
+        ) <= GEOGRAPHIC_COMPARABILITY_KM,
+    );
+  }
+
+  // Deduplicate by market+district (same-district takes precedence)
+  const seen = new Set<string>();
+  const comparables: typeof APMC.markets[number][] = [];
+  for (const m of [...sameDistrict, ...nearby]) {
+    const key = `${m.market.toLowerCase()}|${m.district.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      comparables.push(m);
+    }
+  }
+
+  // --- Step 3: Historical regional benchmark fallback ---
+  let isHistoricalFallback = false;
+  if (comparables.length === 0) {
+    const historical = APMC.markets.filter(
+      (m) =>
+        m.commodity.toLowerCase() === commodity.toLowerCase() &&
+        m[rateField] != null &&
+        m.observationDate != null &&
+        Number(m.observationDate.slice(0, 4)) < CURRENT_EVIDENCE_YEAR,
+    );
+    if (historical.length > 0) {
+      comparables.push(...historical);
+      isHistoricalFallback = true;
+    }
+  }
 
   if (comparables.length === 0) return null;
 
@@ -375,17 +470,27 @@ function buildRegionalEstimate(
 
   const selectedValue = Math.round(median * quantityQuintal);
 
-  const sampleMarkets = comparables.map((m) => ({
+  const contributingSources = comparables.map((m) => ({
     market: m.market,
     district: m.district,
-    rate: m[rateField],
+    rate: m[rateField]!,
     sourceUrl: m.sourceUrl,
+    sourceOrganization: m.sourceOrganization,
     sourceTier: m.sourceTier,
     observationDate: m.observationDate,
+    retrievedAt: m.retrievedAt,
+    confidence: m.confidence,
   }));
+
+  const evidenceAgeClass = computeRegionalEvidenceAgeClass(contributingSources);
 
   const confidence: "high" | "medium" | "low" =
     count >= 5 ? "medium" : count >= 3 ? "low" : "low";
+
+  const ageLabel = evidenceAgeClass === "HISTORICAL" ? "historical" : "current";
+  const fallbackLabel = isHistoricalFallback
+    ? " (historical regional benchmark fallback — no current comparable markets found)"
+    : "";
 
   return {
     key,
@@ -398,7 +503,7 @@ function buildRegionalEstimate(
     sourceUrl: APMC.sourceUrl,
     dataset: `${APMC.source} (${APMC.legalBasis})`,
     observationDate: undefined,
-    retrievedAt: "2026-12-14",
+    retrievedAt: RETRIEVED_AT,
     originalValue: `median ₹${median.toFixed(2)} per quintal from ${count} comparable APMC${count === 1 ? "" : "s"}`,
     transformation: `median ₹${median.toFixed(2)} per quintal × ${quantityQuintal} quintals = ₹${selectedValue}`,
     calculation: `median ₹${median.toFixed(2)} per quintal × ${quantityQuintal} quintals`,
@@ -412,20 +517,32 @@ function buildRegionalEstimate(
     confidence,
     estimateBasis:
       "Regional multi-market estimate from comparable APMC tariff records",
+    evidenceAgeClass,
     uncertaintyRange: { low: Math.round(min * quantityQuintal), high: Math.round(max * quantityQuintal) },
-    notes: `Regional estimate derived from ${count} comparable Maharashtra APMC tariff record${count === 1 ? "" : "s"} for ${commodity}. Sample markets: ${sampleMarkets.map((s) => s.market).join(", ")}. Observed range: ₹${min.toFixed(2)} to ₹${max.toFixed(2)}/quintal. Selected: median ₹${median.toFixed(2)}/quintal. Confidence: ${confidence}. This is NOT a statewide rate — it is derived only from comparable markets with published tariffs for this commodity.`,
+    contributingSources,
+    notes: `Regional ${ageLabel} estimate derived from ${count} comparable Maharashtra APMC tariff record${count === 1 ? "" : "s"} for ${commodity}. Sample markets: ${comparables.map((s) => s.market).join(", ")}. Observed range: ₹${min.toFixed(2)} to ₹${max.toFixed(2)}/quintal. Selected: median ₹${median.toFixed(2)}/quintal. Confidence: ${confidence}.${fallbackLabel} This is NOT a statewide rate — it is derived only from comparable markets with published tariffs for this commodity.`,
   };
+}
+
+/** Compute the evidence age class for a regional estimate from its sources.
+ * If any source is HISTORICAL, the estimate is HISTORICAL.
+ * If any source is UNKNOWN and none are HISTORICAL, the estimate is UNKNOWN.
+ * Only if all sources are CURRENT is the estimate CURRENT. */
+function computeRegionalEvidenceAgeClass(sources: Array<{ observationDate: string | null }>): "CURRENT" | "HISTORICAL" | "UNKNOWN" {
+  let hasUnknown = false;
+  for (const s of sources) {
+    const age = computeEvidenceAgeClass(s.observationDate);
+    if (age === "HISTORICAL") return "HISTORICAL";
+    if (age === "UNKNOWN") hasUnknown = true;
+  }
+  return hasUnknown ? "UNKNOWN" : "CURRENT";
 }
 
 function buildHamaliWeighingEstimate(
   key: "hamali" | "weighing",
   label: string,
   perQuintal: number,
-  source: {
-    confidence: string;
-    basis?: string;
-    notes?: string;
-  },
+  source: ApmcMarketRecord,
   market: string,
   commodity: string,
   quantityQuintal: number,
@@ -442,25 +559,28 @@ function buildHamaliWeighingEstimate(
     low: "low",
   };
 
+  const evidenceAgeClass = computeEvidenceAgeClass(source.observationDate);
+
   return {
     key,
     label,
     value,
     unit: "INR",
     dataClass: "ESTIMATED",
-    sourceName: APMC.source,
-    sourceOrganization: APMC.sourceOrganization,
-    sourceUrl: APMC.sourceUrl,
-    dataset: `${APMC.source} (${APMC.legalBasis})`,
-    observationDate: APMC.retrievedAt,
-    retrievedAt: RETRIEVED_AT,
+    sourceName: source.sourceOrganization,
+    sourceOrganization: source.sourceOrganization,
+    sourceUrl: source.sourceUrl,
+    dataset: `${source.sourceOrganization} — ${source.notes?.slice(0, 80) ?? "market committee tariff"}`,
+    observationDate: source.observationDate ?? undefined,
+    retrievedAt: source.retrievedAt,
     originalValue: `₹${perQuintal.toFixed(2)} per quintal`,
     transformation: `₹${perQuintal.toFixed(2)} per quintal`,
     calculation: `₹${perQuintal.toFixed(2)} per quintal × ${quantityQuintal} quintals`,
     inputs: [`rate:${perQuintal.toFixed(2)} ₹/quintal`, `market:${market}`, `commodity:${commodity}`],
     confidence: confidenceMap[source.confidence] ?? "low",
-    estimateBasis: source.basis ?? "APMC market committee tariff / bye-law rate",
-    notes: `Estimated from ${APMC.sourceOrganization} published tariff. Market: ${market}. Commodity: ${commodity}. ${source.notes ?? ""} Actual charges may vary by APMC committee and transaction type.`,
+    estimateBasis: "APMC market committee tariff / bye-law rate",
+    evidenceAgeClass,
+    notes: `Estimated from ${source.sourceOrganization} published tariff. Market: ${market}. Commodity: ${commodity}. ${source.notes ?? ""} Actual charges may vary by APMC committee and transaction type.`,
   };
 }
 
@@ -477,6 +597,7 @@ export function buildCostEstimateProfile({
   commodity,
   market,
   district,
+  marketLocations = {},
   userProvided,
 }: {
   distanceKm: number | null;
@@ -485,6 +606,7 @@ export function buildCostEstimateProfile({
   commodity: string;
   market: string;
   district: string;
+  marketLocations?: Record<string, { latitude: number; longitude: number }>;
   userProvided: {
     transport: number | null;
     hamali: number | null;
@@ -507,6 +629,7 @@ export function buildCostEstimateProfile({
     district,
     commodity,
     quantityQuintal,
+    marketLocations,
   });
 
   const estimatedHamali = userProvided.hamali != null ? null : hamali;

@@ -150,6 +150,7 @@ export interface EstimatedArgs {
   inputs?: string[];
   confidence?: Provenance["confidence"];
   estimateBasis?: string;
+  evidenceAgeClass?: "CURRENT" | "HISTORICAL" | "UNKNOWN";
   uncertaintyRange?: { low: number; high: number };
   notes?: string;
   id?: string;
@@ -174,6 +175,7 @@ export function estimated(args: EstimatedArgs): Measure {
       calculation: args.calculation,
       inputs: args.inputs,
       confidence: args.confidence ?? "medium",
+      evidenceAgeClass: args.evidenceAgeClass,
       notes: args.notes,
     },
     args.id,
