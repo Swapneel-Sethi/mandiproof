@@ -67,8 +67,6 @@ export function QueryForm({ commodities }: { commodities: string[] }) {
       if (data.intent.quantityKg) params.set("qty", String(data.intent.quantityKg));
       if (data.intent.origin) params.set("origin", data.intent.origin);
       if (data.intent.variety) params.set("variety", data.intent.variety);
-      if (data.intent.freightRatePerKm !== null)
-        params.set("rate", String(data.intent.freightRatePerKm));
       if (data.intent.marketFeePercent !== null)
         params.set("fee", String(data.intent.marketFeePercent));
       if (data.intent.commissionPercent !== null)
