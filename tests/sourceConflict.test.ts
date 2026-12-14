@@ -431,3 +431,173 @@ describe("Existing source behaviors still hold through the engine", () => {
     );
   });
 });
+
+describe("MSAMB missing unit never produces a false match", () => {
+  it("MSAMB unit = null never matches (finds no record)", () => {
+    const obs = makeObs({ sourceRecord: "1" });
+    const msamb = makeMsamb({ unit: null, sourceRecord: "M-1" });
+    const decision = decisionWith([obs], [msamb]);
+    // No match → SINGLE_SOURCE, never conflict/corroboration/semantic difference.
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(row!.eligibleForDefinitiveRanking).toBe(true);
+    expect(decision.conflictedMarkets).toHaveLength(0);
+    expect(decision.winner?.market).toBe("APMC Pune");
+  });
+
+  it("MSAMB unit = undefined never matches", () => {
+    const obs = makeObs({ sourceRecord: "1" });
+    const msamb = { ...makeMsamb(), unit: undefined, sourceRecord: "M-1" };
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(row!.eligibleForDefinitiveRanking).toBe(true);
+    expect(decision.conflictedMarkets).toHaveLength(0);
+  });
+
+  it("explicit MSAMB unit INR_PER_QUINTAL still matches and corroborates", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750,
+      unit: UNIT,
+      sourceRecord: "M-1",
+    });
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).toBe("CORROBORATED");
+    expect(row!.eligibleForDefinitiveRanking).toBe(true);
+    expect(decision.winner?.market).toBe("APMC Pune");
+  });
+
+  it("explicit MSAMB different unit never matches", () => {
+    const obs = makeObs({ sourceRecord: "1" });
+    const msamb = makeMsamb({ unit: "INR_PER_KG", sourceRecord: "M-1" });
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(row!.eligibleForDefinitiveRanking).toBe(true);
+    expect(decision.conflictedMarkets).toHaveLength(0);
+  });
+
+  it("missing unit must never become SOURCE_CONFLICT", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3600, // different value, but unit missing
+      unit: null,
+      sourceRecord: "M-1",
+    });
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).not.toBe("SOURCE_CONFLICT");
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(decision.conflictedMarkets).toHaveLength(0);
+  });
+
+  it("missing unit must never become CORROBORATED", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const msamb = makeMsamb({
+      priceConcept: "modal price",
+      generalPrice: 3750, // same value, but unit missing
+      unit: null,
+      sourceRecord: "M-1",
+    });
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).not.toBe("CORROBORATED");
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(decision.conflictedMarkets).toHaveLength(0);
+  });
+
+  it("missing unit must never become SOURCE_SEMANTIC_DIFFERENCE", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const msamb = makeMsamb({
+      generalPrice: 3500, // different concept/value, but unit missing
+      unit: null,
+      sourceRecord: "M-1",
+    });
+    const decision = decisionWith([obs], [msamb]);
+    const row = decision.definitiveRanked[0];
+    expect(row!.sourceStatus).not.toBe("SOURCE_SEMANTIC_DIFFERENCE");
+    expect(row!.sourceStatus).toBe("SINGLE_SOURCE");
+    expect(decision.conflictedMarkets).toHaveLength(0);
+  });
+});
+
+describe("Comparison group counts are truthful", () => {
+  it("mixed eligible plus conflict reports correct complete count", () => {
+    const eligible = makeObs({ market: "APMC Pune", modalPrice: 3000, sourceRecord: "1" });
+    const conflicted = makeObs({
+      market: "APMC Nashik",
+      modalPrice: 4000,
+      sourceRecord: "2",
+    });
+    const decision = decisionWith(
+      [eligible, conflicted],
+      [conflictedMsamb("APMC Nashik", 3500)],
+    );
+    const group = decision.comparisonGroups[0];
+    expect(group.completeCount).toBe(2); // both economically complete
+    expect(group.partialCount).toBe(0);
+    expect(group.conflictCount).toBe(1); // one source conflict
+    expect(group.markets).toHaveLength(2);
+    // definitiveMarkets excludes the conflict
+    expect(group.definitiveMarkets).toHaveLength(1);
+    expect(group.definitiveMarkets[0].market).toBe("APMC Pune");
+  });
+
+  it("conflict only group reports complete count with conflict", () => {
+    const conflicted = makeObs({ market: "APMC Pune", modalPrice: 3750, sourceRecord: "1" });
+    const decision = decisionWith(
+      [conflicted],
+      [conflictedMsamb("APMC Pune", 3600)],
+    );
+    const group = decision.comparisonGroups[0];
+    expect(group.completeCount).toBe(1);
+    expect(group.partialCount).toBe(0);
+    expect(group.conflictCount).toBe(1);
+    expect(group.definitiveMarkets).toHaveLength(0);
+    expect(group.winner).toBeNull();
+    // calculationStatus remains COMPLETE (economic calc not corrupted)
+    expect(group.markets[0].calculationStatus).toBe("COMPLETE");
+    expect(group.markets[0].sourceStatus).toBe("SOURCE_CONFLICT");
+  });
+});
+
+describe("conflictedMarkets contains only SOURCE_CONFLICT", () => {
+  it("non conflict ineligible source state is not mislabeled as conflict", () => {
+    // SINGLE_SOURCE markets are eligible and complete; none appear in conflictedMarkets.
+    const a = makeObs({ market: "APMC Pune", modalPrice: 3000, sourceRecord: "1" });
+    const b = makeObs({ market: "APMC Nashik", modalPrice: 2900, sourceRecord: "2" });
+    const decision = decisionWith([a, b], []);
+    expect(decision.conflictedMarkets).toHaveLength(0);
+    expect(decision.definitiveRanked).toHaveLength(2);
+  });
+});
+
+describe("Net provenance wording", () => {
+  it("COMPLETE winner net is not described as provisional", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const decision = decisionWith([obs], []);
+    const winner = decision.winner!;
+    expect(winner.calculationStatus).toBe("COMPLETE");
+    expect(winner.netRealization?.provenance.notes).toBe(
+      "All applicable seller-borne costs are established. Definitive net realization.",
+    );
+  });
+
+  it("PARTIAL net remains provisional", () => {
+    const obs = makeObs({ modalPrice: 3750, sourceRecord: "1" });
+    const decision = decisionWith(
+      [obs],
+      [],
+      completeInputs({ freightRatePerKm: null }), // transport missing → PARTIAL
+    );
+    const row = decision.partialRanked[0];
+    expect(row!.calculationStatus).toBe("PARTIAL");
+    expect(row!.netAfterKnownSellerCosts.provenance.notes).toBe(
+      "Provisional. Definitive net requires all seller-borne costs to be established.",
+    );
+  });
+});

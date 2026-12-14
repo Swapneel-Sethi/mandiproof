@@ -518,12 +518,19 @@ export interface ComparisonGroup {
   key: string;
   /** All eligible markets in this comparison group. */
   markets: MarketComparison[];
-  /** Markets with complete seller-side cost data. */
+  /** Markets with complete seller-side cost data that are eligible for
+   * definitive ranking (excludes source conflicts). */
   definitiveMarkets: MarketComparison[];
   /** Markets with partial seller-side cost data. */
   partialMarkets: MarketComparison[];
   /** Definitive winner within this variety group, or null if incomplete. */
   winner: MarketComparison | null;
+  /** Count of markets with calculationStatus === COMPLETE (includes conflicts). */
+  completeCount: number;
+  /** Count of markets with calculationStatus !== COMPLETE. */
+  partialCount: number;
+  /** Count of markets with sourceStatus === SOURCE_CONFLICT. */
+  conflictCount: number;
 }
 
 /** Whether a definitive cross-market comparison can be declared. */

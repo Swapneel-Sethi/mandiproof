@@ -411,19 +411,6 @@ function buildComponents({
         });
 
   const netAfterKnownValue = gross.value! - sellerBorneTotalValue;
-  const netAfterKnown = derived({
-    label: "Net after known seller costs",
-    value: roundRupees(netAfterKnownValue),
-    unit: "INR",
-    calculation: `Gross sale value ${roundRupees(gross.value!)} - known seller-borne costs ${roundRupees(
-      sellerBorneTotalValue,
-    )}`,
-    inputs: [gross.id].concat(knownSellerBorneTotal ? [knownSellerBorneTotal.id] : []),
-    confidence: missingSellerCosts(components).length > 0 ? "low" : "high",
-    notes:
-      "Provisional. Definitive net requires all seller-borne costs to be established.",
-    id: `netAfterKnown:${obs.id}`,
-  });
 
   // A seller-borne component is "applicable" when it must be established for a
   // definitive farmer net. Transport, hamali and weighing are always applicable.
@@ -443,6 +430,22 @@ function buildComponents({
   } else {
     calculationStatus = "COMPLETE";
   }
+
+  const netAfterKnown = derived({
+    label: "Net after known seller costs",
+    value: roundRupees(netAfterKnownValue),
+    unit: "INR",
+    calculation: `Gross sale value ${roundRupees(gross.value!)} - known seller-borne costs ${roundRupees(
+      sellerBorneTotalValue,
+    )}`,
+    inputs: [gross.id].concat(knownSellerBorneTotal ? [knownSellerBorneTotal.id] : []),
+    confidence: missingSellerCosts(components).length > 0 ? "low" : "high",
+    notes:
+      calculationStatus === "COMPLETE"
+        ? "All applicable seller-borne costs are established. Definitive net realization."
+        : "Provisional. Definitive net requires all seller-borne costs to be established.",
+    id: `netAfterKnown:${obs.id}`,
+  });
 
   const netRealization =
     calculationStatus === "COMPLETE" ? netAfterKnown : null;
@@ -623,8 +626,12 @@ export function computeDecision(
   });
 
   const eligibleComplete = completePool.filter((r) => r.eligibleForDefinitiveRanking);
+  // `conflictedMarkets` contains only SOURCE_CONFLICT markets. Other ineligible
+  // source states (for example UNAVAILABLE) remain visible through the general
+  // comparison structures (`comparisonGroups[*].markets`) but are never silently
+  // mixed into the conflict collection.
   const conflictedComplete = completePool.filter(
-    (r) => !r.eligibleForDefinitiveRanking,
+    (r) => r.sourceStatus === "SOURCE_CONFLICT",
   );
 
   // Cross-comparison-group comparisons must not produce a single definitive winner.
@@ -711,6 +718,9 @@ export function computeDecision(
       definitiveMarkets: def,
       partialMarkets: part,
       winner: def[0] ?? null,
+      completeCount: markets.filter((m) => m.calculationStatus === "COMPLETE").length,
+      partialCount: markets.filter((m) => m.calculationStatus !== "COMPLETE").length,
+      conflictCount: markets.filter((m) => m.sourceStatus === "SOURCE_CONFLICT").length,
     });
   }
 

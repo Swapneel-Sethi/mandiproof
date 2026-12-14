@@ -170,7 +170,9 @@ export function buildRelationship(
   ogdModalValue: number,
   msamb: MsambObservation,
 ): SourceRelationship | null {
-  // A null MSAMB price is not a usable observation; do not manufacture a match.
+  // A missing MSAMB unit cannot be part of a valid identity match. Reject the
+  // record rather than inventing a default unit.
+  if (msamb.unit === null || msamb.unit === undefined) return null;
   if (!identitiesMatch(obs, msamb)) return null;
   if (msamb.generalPrice === null) return null;
 
@@ -195,7 +197,7 @@ export function buildRelationship(
     recordIdentifier: msamb.sourceRecord ?? undefined,
     observationDate: msamb.observationDate,
     value: msamb.generalPrice,
-    unit: msamb.unit ?? UNIT,
+    unit: msamb.unit,
     priceConcept: secondaryConcept,
   };
 
@@ -250,13 +252,16 @@ export function buildRelationship(
 export function indexMsambByIdentity(records: MsambObservation[]): Map<string, MsambObservation> {
   const index = new Map<string, MsambObservation>();
   for (const record of records) {
+    // A missing MSAMB unit cannot be part of a valid identity match. Do not
+    // index the record so it can never be matched, and never invent a unit.
+    if (record.unit === null || record.unit === undefined) continue;
     const key = observationIdentityKey({
       commodity: record.commodity,
       market: record.market,
       variety: record.variety,
       grade: record.grade,
       observationDate: record.observationDate,
-      unit: record.unit ?? UNIT,
+      unit: record.unit,
     });
     index.set(key, record);
   }

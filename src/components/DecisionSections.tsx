@@ -30,6 +30,28 @@ export function SectionHeading({
 export function WinnerCard({ decision }: { decision: Decision }) {
   const winner = decision.winner;
   if (!winner) {
+    // Source-conflicted markets are economically complete but ineligible for
+    // definitive ranking. Do not describe this as missing seller cost data.
+    const conflictedComplete = decision.conflictedMarkets.filter(
+      (r) => r.calculationStatus === "COMPLETE",
+    );
+    if (conflictedComplete.length > 0) {
+      return (
+        <section aria-labelledby="winner-heading" className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
+          <p className="text-title-md">No definitive winner — source conflict</p>
+          <p className="mt-2 max-w-prose text-body-md text-canvas/80">
+            The seller-side cost calculation is complete for the compared
+            markets, but{" "}
+            <span className="font-medium">
+              the observed price conflicts with an independent source
+            </span>
+            . MandiProof will not declare a winner until the discrepancy is
+            resolved. The conflicting market remains visible below; neither
+            source is silently preferred.
+          </p>
+        </section>
+      );
+    }
     if (decision.comparisonStatus === "CROSS_VARIETY") {
       return (
         <section aria-labelledby="winner-heading" className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
@@ -437,8 +459,15 @@ export function ComparisonGroups({
             .filter((v): v is number => v !== null);
           const highestGross =
             grossValues.length > 0 ? Math.max(...grossValues) : null;
-          const completeCount = group.definitiveMarkets.length;
-          const partialCount = group.partialMarkets.length;
+          const completeCount = group.markets.filter(
+            (m) => m.calculationStatus === "COMPLETE",
+          ).length;
+          const partialCount = group.markets.filter(
+            (m) => m.calculationStatus !== "COMPLETE",
+          ).length;
+          const conflictCount = group.markets.filter(
+            (m) => m.sourceStatus === "SOURCE_CONFLICT",
+          ).length;
           const winner = group.winner;
 
           return (
@@ -454,7 +483,7 @@ export function ComparisonGroups({
                   <p className="mt-1 text-caption text-muted">
                     {group.markets.length} eligible market{" "}
                     {group.markets.length === 1 ? "" : "s"} ·{" "}
-                    {completeCount} complete · {partialCount} partial
+                    {completeCount} complete · {partialCount} partial · {conflictCount} source conflict
                   </p>
                 </div>
                 <div className="text-right">
@@ -480,6 +509,13 @@ export function ComparisonGroups({
                     </span>{" "}
                     net
                   </p>
+                ) : conflictCount > 0 ? (
+                  <p className="text-body-md text-muted">
+                    No definitive winner — source conflict. The complete market
+                    has a price conflict with an independent source that must be
+                    resolved before it can participate in the definitive
+                    recommendation.
+                  </p>
                 ) : (
                   <p className="text-body-md text-muted">
                     No definitive winner — seller costs incomplete
@@ -492,6 +528,31 @@ export function ComparisonGroups({
                 >
                   Select {group.variety}
                 </Link>
+                {conflictCount > 0 && (
+                  <div className="mt-3 rounded-lg border border-hairline bg-coral-soft px-3 py-2">
+                    <p className="text-micro text-coral uppercase tracking-wider">
+                      Source conflict — excluded from definitive ranking
+                    </p>
+                    <ul className="mt-1 space-y-0.5">
+                      {group.markets
+                        .filter((m) => m.sourceStatus === "SOURCE_CONFLICT")
+                        .map((m) => (
+                          <li
+                            key={m.observation.id}
+                            className="text-sm text-body flex justify-between items-baseline"
+                          >
+                            <span>
+                              {m.market}{" "}
+                              {formatInr(m.observation.modalPrice)} per quintal
+                            </span>
+                            <span className="text-micro text-muted">
+                              not ranked
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </article>
           );
