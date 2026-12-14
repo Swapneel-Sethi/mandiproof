@@ -69,8 +69,11 @@ export function WinnerCard({ decision }: { decision: Decision }) {
       <div className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
         <p className="text-title-md">No market could be ranked</p>
         <p className="mt-2 max-w-prose text-body-md text-canvas/80">
-          Every candidate market is missing something required for a comparison. The
-          reasons are listed below. Nothing is estimated to fill the gap.
+          Every candidate market is missing something required for a comparison.
+          Transport may be estimated from road-distance benchmarks, but hamali
+          and/or weighing charges have no published tariff for these markets and
+          were not entered by the farmer. Enter cost overrides or select a market
+          with published APMC tariffs to get a definitive ranking.
         </p>
       </div>
     );

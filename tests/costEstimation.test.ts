@@ -15,9 +15,8 @@ import {
   estimateTransportForQuantity,
   estimateHamaliAndWeighing,
   buildCostEstimateProfile,
-  type EvidenceMode,
 } from "@/lib/domain/costEstimation";
-import type { FarmerInputs } from "@/lib/domain/types";
+import type { EvidenceMode, FarmerInputs } from "@/lib/domain/types";
 
 const RETRIEVED_AT = "2026-12-14";
 
@@ -93,16 +92,19 @@ describe("estimateHamaliAndWeighing - market-specific tariffs only", () => {
       market: "Lasalgaon",
       district: "Nashik",
       commodity: "Onion",
+      quantityQuintal: 200,
     });
     expect(result.hamali).not.toBeNull();
-    expect(result.hamali!.value).toBe(3.40);
+    expect(result.hamali!.value).toBe(680); // ₹3.40 × 200 quintals = ₹680
     expect(result!.hamali!.unit).toBe("INR");
-    expect(result!.hamali!.sourceName).toBe("Maharashtra APMC market committee bylaws / tariff sheets");
+    expect(result!.hamali!.originalValue).toContain("₹3.40 per quintal");
+    expect(result!.hamali!.sourceName).toContain("Maharashtra APMC market committee bylaws");
     expect(result!.hamali!.estimateBasis).toContain("APMC market committee tariff / bye-law rate");
 
     expect(result.weighing).not.toBeNull();
-    expect(result.weighing!.value).toBe(2.70);
+    expect(result.weighing!.value).toBe(540); // ₹2.70 × 200 quintals = ₹540
     expect(result.weighing!.unit).toBe("INR");
+    expect(result!.weighing!.originalValue).toContain("₹2.70 per quintal");
   });
 
   it("market-specific tariff does not apply to different commodity", () => {
@@ -111,20 +113,36 @@ describe("estimateHamaliAndWeighing - market-specific tariffs only", () => {
       market: "Lasalgaon",
       district: "Nashik",
       commodity: "Apple",
+      quantityQuintal: 200,
     });
     expect(result.hamali).toBeNull();
     expect(result.weighing).toBeNull();
   });
 
   it("market-specific tariff does not apply to different market", () => {
-    // Lasalgaon tariff should not apply to Pune market
+    // Nagpur onion has no exact market record; gets regional estimate from
+    // comparable markets (not Lasalgaon's ₹3.40/q copied statewide)
     const result = estimateHamaliAndWeighing({
+      market: "Nagpur",
+      district: "Nagpur",
+      commodity: "Onion",
+      quantityQuintal: 200,
+    });
+    // Regional estimate exists (not null, not fabricated)
+    expect(result.hamali).not.toBeNull();
+    expect(result.weighing).not.toBeNull();
+    // The regional median is NOT Lasalgaon's ₹3.40/q
+    expect(result.hamali!.originalValue).not.toContain("₹3.40 per quintal");
+    expect(result.hamali!.notes).toContain("comparable");
+    // Pune market has its own CCI record (exact match), not Lasalgaon's rate
+    const pune = estimateHamaliAndWeighing({
       market: "Pune",
       district: "Pune",
       commodity: "Onion",
+      quantityQuintal: 200,
     });
-    expect(result.hamali).toBeNull();
-    expect(result.weighing).toBeNull();
+    expect(pune.hamali!.value).toBe(720); // ₹3.60 × 200 = ₹720 (Pune's own CCI rate)
+    expect(pune.hamali!.originalValue).toBe("₹3.60 per quintal");
   });
 
   it("per-quintal rate is not rounded before multiplication", () => {
@@ -132,10 +150,11 @@ describe("estimateHamaliAndWeighing - market-specific tariffs only", () => {
       market: "Lasalgaon",
       district: "Nashik",
       commodity: "Onion",
+      quantityQuintal: 200,
     });
-    // ₹3.40 × 200 quintals = ₹680, not Math.round(3.40)=3 × 200 = 600
-    expect(result.hamali!.value).toBe(3.40);
-    expect(result.weighing!.value).toBe(2.70);
+    // ₹3.40 × 200 quintals = ₹680 final cost, not Math.round(3.40)=3 × 200 = 600
+    expect(result.hamali!.value).toBe(680);
+    expect(result.weighing!.value).toBe(540);
   });
 });
 
@@ -220,11 +239,13 @@ describe("CostEstimate unit semantics", () => {
       market: "Lasalgaon",
       district: "Nashik",
       commodity: "Onion",
+      quantityQuintal: 200,
     });
     expect(result.hamali!.unit).toBe("INR"); // Final measure is in INR (total)
     // But the provenance originalValue should state per-quintal rate
     expect(result.hamali!.originalValue).toBe("₹3.40 per quintal");
-    expect(result.hamali!.calculation).toContain("per quintal × quantity in quintals");
+    expect(result.hamali!.value).toBe(680); // ₹3.40 × 200 quintals
+    expect(result.hamali!.calculation).toContain("per quintal × 200 quintals");
   });
 
   it("weighing estimate uses INR_PER_QUINTAL rate concept", () => {
@@ -232,8 +253,10 @@ describe("CostEstimate unit semantics", () => {
       market: "Lasalgaon",
       district: "Nashik",
       commodity: "Onion",
+      quantityQuintal: 200,
     });
     expect(result.weighing!.originalValue).toBe("₹2.70 per quintal");
-    expect(result.weighing!.calculation).toContain("per quintal × quantity in quintals");
+    expect(result.weighing!.value).toBe(540); // ₹2.70 × 200 quintals
+    expect(result.weighing!.calculation).toContain("per quintal × 200 quintals");
   });
 });

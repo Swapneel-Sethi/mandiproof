@@ -29,8 +29,6 @@ import {
 } from "./measures";
 import {
   buildCostEstimateProfile,
-  type CostEstimateProfile,
-  type EvidenceMode,
 } from "./costEstimation";
 import {
   buildRelationship,
@@ -46,8 +44,10 @@ import type {
   CostComponent,
   CostComponentKey,
   CostPayer,
+  CostEstimateProfile,
   CostSpectrumEntry,
   Decision,
+  EvidenceMode,
   FarmerInputs,
   MarketComparison,
   MarketObservation,
@@ -313,9 +313,11 @@ function buildComponents({
     });
   } else if (estimateProfile?.hamali) {
     // No farmer rate: use the evidence-backed APMC hamali estimate.
+    // estimateProfile.hamali.value is already the final rupee total
+    // (per-quintal rate × quantity computed in the estimation layer).
     hamali = estimated({
       label: "Hamali / handling / loading",
-      value: roundRupees(estimateProfile.hamali.value * quantityQuintal),
+      value: roundRupees(estimateProfile.hamali.value),
       unit: "INR",
       sourceName: estimateProfile.hamali.sourceName,
       sourceOrganization: estimateProfile.hamali.sourceOrganization,
@@ -325,7 +327,7 @@ function buildComponents({
       retrievedAt: estimateProfile.hamali.retrievedAt,
       originalValue: estimateProfile.hamali.originalValue,
       transformation: estimateProfile.hamali.calculation,
-      calculation: `₹${estimateProfile.hamali.value} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      calculation: estimateProfile.hamali.calculation,
       inputs: estimateProfile.hamali.inputs,
       confidence: estimateProfile.hamali.confidence,
       estimateBasis: estimateProfile.hamali.estimateBasis,
@@ -359,9 +361,11 @@ function buildComponents({
     });
   } else if (estimateProfile?.weighing) {
     // No farmer rate: use the evidence-backed APMC weighing estimate.
+    // estimateProfile.weighing.value is already the final rupee total
+    // (per-quintal rate × quantity computed in the estimation layer).
     weighing = estimated({
       label: "Weighing / measurement",
-      value: roundRupees(estimateProfile.weighing.value * quantityQuintal),
+      value: roundRupees(estimateProfile.weighing.value),
       unit: "INR",
       sourceName: estimateProfile.weighing.sourceName,
       sourceOrganization: estimateProfile.weighing.sourceOrganization,
@@ -371,7 +375,7 @@ function buildComponents({
       retrievedAt: estimateProfile.weighing.retrievedAt,
       originalValue: estimateProfile.weighing.originalValue,
       transformation: estimateProfile.weighing.calculation,
-      calculation: `₹${estimateProfile.weighing.value} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      calculation: estimateProfile.weighing.calculation,
       inputs: estimateProfile.weighing.inputs,
       confidence: estimateProfile.weighing.confidence,
       estimateBasis: estimateProfile.weighing.estimateBasis,

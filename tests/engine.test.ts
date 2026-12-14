@@ -395,6 +395,69 @@ describe("calculation status", () => {
   });
 });
 
+describe("default farmer workflow - no cost overrides", () => {
+  const origin = { lat: 20.0112, lon: 73.7902 }; // Nashik
+
+  it("Onion 200 quintal Nashik Local: all costs estimated, winner ranked", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, origin);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+    // Winner must exist with COMPLETE status and ESTIMATED evidence mode
+    expect(decision.winner).not.toBeNull();
+    expect(decision.winner!.calculationStatus).toBe("COMPLETE");
+    expect(decision.winner!.evidenceMode).toBe("ESTIMATED");
+    expect(decision.winner!.netRealization?.value).not.toBeNull();
+    // Every definitive ranked row is COMPLETE + ESTIMATED
+    for (const row of decision.definitiveRanked) {
+      expect(row.calculationStatus).toBe("COMPLETE");
+      expect(row.evidenceMode).toBe("ESTIMATED");
+      expect(row.rank).not.toBeNull();
+    }
+  });
+
+  it("Apple 20 quintal Amarawati Other: transparently unsupported (no hamali/weighing data)", () => {
+    const markets = marketsFor("Apple");
+    const routes = routeTableFor(markets, origin);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Apple",
+        quantityKg: 2000, // 20 quintal
+        originLabel: "Amarawati",
+        originLat: 20.9337,
+        originLon: 77.7656,
+        originPrecision: "district",
+        variety: "Other",
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+    // Apple has no hamali/weighing benchmark data → all markets PARTIAL → no definitive winner
+    expect(decision.winner).toBeNull();
+    expect(decision.definitiveRanked).toHaveLength(0);
+    // Markets should be partial ranked (transport estimated, hamali/weighing unavailable)
+    expect(decision.partialRanked.length).toBeGreaterThan(0);
+    for (const row of decision.partialRanked) {
+      expect(row.calculationStatus).toBe("PARTIAL");
+      // Transport is estimated, hamali/weighing unavailable
+      const hamali = row.components.find((c) => c.key === "hamali");
+      const weighing = row.components.find((c) => c.key === "weighing");
+      expect(hamali?.measure.value).toBeNull();
+      expect(weighing?.measure.value).toBeNull();
+    }
+  });
+});
+
 describe("ranking and winner selection", () => {
   it("orders complete markets strictly by definitive net realization", () => {
     const markets = marketsFor("Onion");

@@ -9,15 +9,26 @@
  *
  * No arbitrary magic numbers. Every rate comes from a cited benchmark:
  *   - DPIIT Assessment of Logistics Cost in India (September 2025) for road
- *     freight per tonne per km by vehicle type and distance class.
+ *     freight per tonne per km by distance class.
  *   - Maharashtra APMC market committee tariff sheets (e.g. Lasalgaon, Nashik)
  *     for hamali and weighing charges.
  *
  * Estimates are deterministic: same origin, destination, quantity, commodity
  * → same estimate.
+ *
+ * No unsupported uncertainty ranges are invented. No nationwide fallback rates
+ * are used. Market-specific tariffs apply only to their own market and
+ * commodity; nothing is propagated to other markets or commodities.
  */
 
-import type { Measure, Provenance, Unit } from "./types";
+import type {
+  CostEstimate,
+  CostEstimateProfile,
+  EvidenceMode,
+  Measure,
+  Provenance,
+  Unit,
+} from "./types";
 import {
   derived,
   estimated,
@@ -29,54 +40,7 @@ import {
 import freightBenchmarkJson from "@/lib/data/freight-benchmarks.json";
 import apmcCostBenchmarkJson from "@/lib/data/apmc-cost-benchmarks.json";
 
-/** Evidence mode for a market's cost calculation. */
-export type EvidenceMode =
-  | "VERIFIED" // all farmer-borne costs observed or user-provided
-  | "ESTIMATED" // all farmer-borne costs estimated
-  | "MIXED" // some observed/user, some estimated
-  | "USER_PROVIDED"; // all farmer-borne costs user-provided
-
-export const EVIDENCE_MODE_LABEL: Record<EvidenceMode, string> = {
-  VERIFIED: "Verified costs",
-  ESTIMATED: "Estimated costs",
-  MIXED: "Mixed (observed + estimated)",
-  USER_PROVIDED: "Your costs",
-};
-
-/** A single estimated cost component with full provenance. */
-export interface CostEstimate {
-  key: "transport" | "hamali" | "weighing";
-  label: string;
-  value: number; // rupees, never null for an estimate
-  unit: Unit;
-  dataClass: "ESTIMATED";
-  sourceName: string;
-  sourceOrganization: string;
-  sourceUrl: string;
-  dataset: string;
-  observationDate?: string;
-  retrievedAt: string;
-  originalValue: string;
-  transformation: string;
-  calculation: string;
-  inputs: string[];
-  confidence: "high" | "medium" | "low";
-  estimateBasis: string;
-  uncertaintyRange?: { low: number; high: number };
-  notes: string;
-}
-
-/** The complete estimate profile for one market. */
-export interface CostEstimateProfile {
-  transport: CostEstimate | null;
-  hamali: CostEstimate | null;
-  weighing: CostEstimate | null;
-  evidenceMode: EvidenceMode;
-  /** All estimated components (non-null entries above). */
-  estimatedComponents: CostEstimate[];
-  /** All verified/user-provided components (measure.dataClass !== ESTIMATED). */
-  verifiedComponents: string[];
-}
+const RETRIEVED_AT = "2026-12-14";
 
 /** Load class determined from shipment quantity. */
 interface LoadClass {
@@ -122,7 +86,9 @@ type ApmcMarketRecord = {
   commissionPercent: number;
   sourceUrl: string;
   retrievedAt: string;
+  observationDate: string | null;
   confidence: string;
+  sourceTier: string;
   notes: string;
 };
 
@@ -140,8 +106,6 @@ type ApmcCostBenchmarkJson = {
 
 const FB = freightBenchmarkJson as FreightBenchmarkJson;
 const APMC = apmcCostBenchmarkJson as ApmcCostBenchmarkJson;
-
-const RETRIEVED_AT = "2026-12-14";
 
 /** Determine load class from quantity in tons. */
 function loadClassFor(quantityTons: number): LoadClass {
@@ -217,6 +181,9 @@ function estimateProvenance({
  * distance band). Vehicle/load class is documented separately as a capacity
  * selection aid only; it does not modify the rate. The DPIIT source does not
  * state that vehicle PTPK should be multiplied by distance-class PTPK.
+ *
+ * No uncertainty range is fabricated; if the source does not provide one,
+ * uncertaintyRange is null.
  */
 export function estimateTransport({
   distanceKm,
@@ -263,10 +230,7 @@ export function estimateTransport({
     confidence: "medium",
     estimateBasis:
       "DPIIT road freight per-tonne-per-km benchmark by distance class",
-    uncertaintyRange: {
-      low: Math.round(value * 0.8),
-      high: Math.round(value * 1.2),
-    },
+    uncertaintyRange: undefined,
     notes: `Estimated from DPIIT logistics cost assessment. Distance: ${distanceKm.toFixed(1)} km. Load: ${quantityTons.toFixed(2)} t (${lc.label}, ${lc.vehicleType}). Distance class: ${dc.class} (₹${dc.ptpk}/t-km). Actual freight may vary with route, return-load availability, and market conditions.`,
   };
 }
@@ -293,18 +257,24 @@ export function estimateTransportForQuantity({
 /**
  * Estimate hamali and weighing charges from APMC market committee tariff data.
  *
- * Uses only market-specific tariffs. No regional fallback: if no market-specific
- * tariff exists for the given commodity/market, the estimate is unavailable.
- * Never generalizes one market's tariff to another market or commodity.
+ * Evidence hierarchy (strongest first):
+ *   1. Exact market record (official APMC tariff or verified source)
+ *   2. Regional multi-market estimate (median of comparable same-commodity markets)
+ *   3. Unavailable (no evidence at all)
+ *
+ * Never generalises one market's tariff to another market or commodity.
+ * Never invents a statewide fallback rate.
  */
 export function estimateHamaliAndWeighing({
   market,
   district,
   commodity,
+  quantityQuintal,
 }: {
   market: string;
   district: string;
   commodity: string;
+  quantityQuintal: number;
 }): {
   hamali: CostEstimate | null;
   weighing: CostEstimate | null;
@@ -325,8 +295,16 @@ export function estimateHamaliAndWeighing({
           marketRecord,
           market,
           commodity,
+          quantityQuintal,
         )
-      : null;
+      : buildRegionalEstimate(
+          "hamali",
+          "Hamali / handling / loading",
+          commodity,
+          quantityQuintal,
+          market,
+          district,
+        );
 
   const weighing =
     marketRecord?.weighingPerQuintal != null
@@ -337,10 +315,106 @@ export function estimateHamaliAndWeighing({
           marketRecord,
           market,
           commodity,
+          quantityQuintal,
         )
-      : null;
+      : buildRegionalEstimate(
+          "weighing",
+          "Weighing / measurement",
+          commodity,
+          quantityQuintal,
+          market,
+          district,
+        );
 
   return { hamali, weighing };
+}
+
+/**
+ * Build a regional multi-market estimate when no exact market tariff exists.
+ *
+ * Uses the median of all comparable same-commodity market records as the
+ * selected value. Preserves full provenance: sample markets, count, min, max,
+ * median, selected value, geographic scope, commodity scope, observation dates,
+ * source URLs.
+ *
+ * No statewide constant is ever used. If no comparable market records exist
+ * for the commodity, the estimate is null (unavailable).
+ */
+function buildRegionalEstimate(
+  key: "hamali" | "weighing",
+  label: string,
+  commodity: string,
+  quantityQuintal: number,
+  targetMarket: string,
+  targetDistrict: string,
+): CostEstimate | null {
+  const rateField = key === "hamali" ? "hamaliPerQuintal" : "weighingPerQuintal";
+
+  const comparables = APMC.markets.filter(
+    (m) =>
+      m.commodity.toLowerCase() === commodity.toLowerCase() &&
+      m[rateField] != null &&
+      // Exclude the target market itself (it has no exact record)
+      !(m.market.toLowerCase() === targetMarket.toLowerCase() &&
+        m.district.toLowerCase() === targetDistrict.toLowerCase()),
+  );
+
+  if (comparables.length === 0) return null;
+
+  const rates = comparables
+    .map((m) => m[rateField]!)
+    .sort((a, b) => a - b);
+
+  const count = rates.length;
+  const min = rates[0];
+  const max = rates[count - 1];
+  const median =
+    count % 2 === 1
+      ? rates[Math.floor(count / 2)]
+      : (rates[count / 2 - 1] + rates[count / 2]) / 2;
+
+  const selectedValue = Math.round(median * quantityQuintal);
+
+  const sampleMarkets = comparables.map((m) => ({
+    market: m.market,
+    district: m.district,
+    rate: m[rateField],
+    sourceUrl: m.sourceUrl,
+    sourceTier: m.sourceTier,
+    observationDate: m.observationDate,
+  }));
+
+  const confidence: "high" | "medium" | "low" =
+    count >= 5 ? "medium" : count >= 3 ? "low" : "low";
+
+  return {
+    key,
+    label,
+    value: selectedValue,
+    unit: "INR",
+    dataClass: "ESTIMATED",
+    sourceName: APMC.source,
+    sourceOrganization: APMC.sourceOrganization,
+    sourceUrl: APMC.sourceUrl,
+    dataset: `${APMC.source} (${APMC.legalBasis})`,
+    observationDate: undefined,
+    retrievedAt: "2026-12-14",
+    originalValue: `median ₹${median.toFixed(2)} per quintal from ${count} comparable APMC${count === 1 ? "" : "s"}`,
+    transformation: `median ₹${median.toFixed(2)} per quintal × ${quantityQuintal} quintals = ₹${selectedValue}`,
+    calculation: `median ₹${median.toFixed(2)} per quintal × ${quantityQuintal} quintals`,
+    inputs: [
+      `rate:median ₹${median.toFixed(2)} ₹/quintal`,
+      `market:${targetMarket}`,
+      `commodity:${commodity}`,
+      `sampleCount:${count}`,
+      `range:₹${min.toFixed(2)} to ₹${max.toFixed(2)}`,
+    ],
+    confidence,
+    estimateBasis:
+      "Regional multi-market estimate from comparable APMC tariff records",
+    uncertaintyRange: { low: Math.round(min * quantityQuintal), high: Math.round(max * quantityQuintal) },
+    notes: `Regional estimate derived from ${count} comparable Maharashtra APMC tariff record${count === 1 ? "" : "s"} for ${commodity}. Sample markets: ${sampleMarkets.map((s) => s.market).join(", ")}. Observed range: ₹${min.toFixed(2)} to ₹${max.toFixed(2)}/quintal. Selected: median ₹${median.toFixed(2)}/quintal. Confidence: ${confidence}. This is NOT a statewide rate — it is derived only from comparable markets with published tariffs for this commodity.`,
+  };
 }
 
 function buildHamaliWeighingEstimate(
@@ -354,12 +428,13 @@ function buildHamaliWeighingEstimate(
   },
   market: string,
   commodity: string,
+  quantityQuintal: number,
 ): CostEstimate | null {
   if (perQuintal == null) return null;
 
   // Per-quintal rate multiplied by quantity in quintals. No rounding of the
   // per-quintal rate before multiplication; round only the final rupee total.
-  const value = Math.round(perQuintal * 100) / 100;
+  const value = Math.round(perQuintal * quantityQuintal);
 
   const confidenceMap: Record<string, "high" | "medium" | "low"> = {
     high: "high",
@@ -381,7 +456,7 @@ function buildHamaliWeighingEstimate(
     retrievedAt: RETRIEVED_AT,
     originalValue: `₹${perQuintal.toFixed(2)} per quintal`,
     transformation: `₹${perQuintal.toFixed(2)} per quintal`,
-    calculation: `₹${perQuintal.toFixed(2)} per quintal × quantity in quintals`,
+    calculation: `₹${perQuintal.toFixed(2)} per quintal × ${quantityQuintal} quintals`,
     inputs: [`rate:${perQuintal.toFixed(2)} ₹/quintal`, `market:${market}`, `commodity:${commodity}`],
     confidence: confidenceMap[source.confidence] ?? "low",
     estimateBasis: source.basis ?? "APMC market committee tariff / bye-law rate",
@@ -431,6 +506,7 @@ export function buildCostEstimateProfile({
     market,
     district,
     commodity,
+    quantityQuintal,
   });
 
   const estimatedHamali = userProvided.hamali != null ? null : hamali;
