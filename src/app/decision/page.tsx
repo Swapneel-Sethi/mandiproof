@@ -2,7 +2,7 @@ import Link from "next/link";
 import { findCommodity, getSnapshot, listCommodities, listOrigins, resolveOrigin } from "@/lib/data/repository";
 import { computeDecision, selectCandidates, varietiesFor } from "@/lib/domain/engine";
 import type { FarmerInputs, MarketLocation } from "@/lib/domain/types";
-import { formatDate } from "@/lib/domain/measures";
+import { formatDate, normaliseUnit, unitToKg } from "@/lib/domain/measures";
 import { createRouteProvider } from "@/lib/routing/osrm";
 import {
   AssumptionPanel,
@@ -33,17 +33,6 @@ function numeric(value: string | string[] | undefined): number | null {
   return parsed;
 }
 
-function toKilograms(value: number, unit: string | undefined): number {
-  switch (unit) {
-    case "quintal":
-      return value * 100;
-    case "tonne":
-      return value * 1000;
-    default:
-      return value;
-  }
-}
-
 export default async function DecisionPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const snapshot = getSnapshot();
@@ -51,6 +40,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
   const quantityRaw = numeric(params.qty);
   const originQuery = first(params.origin) ?? "";
   const note = first(params.note);
+  const unit = normaliseUnit(first(params.unit));
 
   const commodity = findCommodity(commodityQuery);
   const origin = resolveOrigin(originQuery);
@@ -59,6 +49,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
   if (!commodityQuery) missing.push("a commodity");
   else if (!commodity) missing.push(`a commodity we hold data for (you said "${commodityQuery}")`);
   if (quantityRaw === null || quantityRaw <= 0) missing.push("a quantity");
+  if (!unit) missing.push("a valid quantity unit (kg, quintal or tonne)");
   if (!originQuery) missing.push("an origin district");
   else if (!origin) missing.push(`an origin we can locate (you said "${originQuery}")`);
 
@@ -102,7 +93,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     );
   }
 
-  const quantityKg = toKilograms(quantityRaw!, first(params.unit));
+  const quantityKg = unitToKg(quantityRaw!, unit!);
   const candidates = selectCandidates(snapshot, commodity!.commodity, first(params.variety) ?? null);
   const markets: MarketLocation[] = [];
   const seen = new Set<string>();
