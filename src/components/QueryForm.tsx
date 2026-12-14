@@ -64,7 +64,12 @@ export function QueryForm({ commodities }: { commodities: string[] }) {
 
       const params = new URLSearchParams();
       if (data.intent.commodity) params.set("commodity", data.intent.commodity);
-      if (data.intent.quantityKg) params.set("qty", String(data.intent.quantityKg));
+      if (data.intent.quantityKg) {
+        params.set("qty", String(data.intent.quantityKg));
+        // The interpreter normalizes quantity to kg. Keep the unit explicit so
+        // the decision page never has to guess how the quantity was represented.
+        params.set("unit", "kg");
+      }
       if (data.intent.origin) params.set("origin", data.intent.origin);
       if (data.intent.variety) params.set("variety", data.intent.variety);
       if (data.intent.marketFeePercent !== null)
@@ -72,7 +77,7 @@ export function QueryForm({ commodities }: { commodities: string[] }) {
       if (data.intent.commissionPercent !== null)
         params.set("comm", String(data.intent.commissionPercent));
       if (data.intent.handlingPerQuintal !== null)
-        params.set("handling", String(data.intent.handlingPerQuintal));
+        params.set("hamali", String(data.intent.handlingPerQuintal));
       if (data.intent.storageTotal !== null)
         params.set("storage", String(data.intent.storageTotal));
       params.set("q", query);
