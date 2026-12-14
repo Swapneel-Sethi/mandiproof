@@ -264,36 +264,45 @@ describe("source relationship in the decision", () => {
     expect(row!.pricePerQuintal.value).toBe(3750);
   });
 
-  it("12. SOURCE_CONFLICT observation is excluded from definitive winner", () => {
+  it("12. SOURCE_CONFLICT observation excluded from definitive winner and ranking", () => {
     const obs = makeObs({ modalPrice: 3750 });
     const msamb = makeMsamb({ priceConcept: "modal price", generalPrice: 3600 });
     const decision = decisionWith(obs, msamb);
-    const row = decision.definitiveRanked.find((r) => r.market === "APMC Pune");
-    expect(row!.sourceStatus).toBe("SOURCE_CONFLICT");
-    expect(row!.eligibleForDefinitiveRanking).toBe(false);
-    // Only market, and it is conflicted → no definitive winner.
+    // Only market, conflicted → no definitive winner, not ranked.
     expect(decision.winner).toBeNull();
-    expect(decision.definitiveRanked).toHaveLength(1);
-    expect(decision.definitiveRanked[0].rank).toBeNull();
+    expect(decision.runnerUp).toBeNull();
+    expect(decision.definitiveRanked).toHaveLength(0);
+    // Conflicted market preserved separately, not in definitive collections.
+    expect(decision.conflictedMarkets).toHaveLength(1);
+    const row = decision.conflictedMarkets[0];
+    expect(row.market).toBe("APMC Pune");
+    expect(row.sourceStatus).toBe("SOURCE_CONFLICT");
+    expect(row.eligibleForDefinitiveRanking).toBe(false);
+    expect(row.rank).toBeNull();
+    expect(row.differenceFromWinner.value).toBeNull();
+    expect(row.differenceFromWinner.provenance.dataClass).toBe("UNAVAILABLE");
+    // Economic calculation status remains COMPLETE (source trust not mixed in).
+    expect(row.calculationStatus).toBe("COMPLETE");
   });
 
   it("13. SOURCE_CONFLICT preserves both observations", () => {
     const obs = makeObs({ modalPrice: 3750 });
     const msamb = makeMsamb({ priceConcept: "modal price", generalPrice: 3600 });
     const decision = decisionWith(obs, msamb);
-    const row = decision.definitiveRanked[0];
+    expect(decision.definitiveRanked).toHaveLength(0);
+    const row = decision.conflictedMarkets[0];
     // Primary OGD observation survives.
-    expect(row!.observation.modalPrice).toBe(3750);
-    expect(row!.pricePerQuintal.value).toBe(3750);
+    expect(row.observation.modalPrice).toBe(3750);
+    expect(row.pricePerQuintal.value).toBe(3750);
     // Conflicting MSAMB observation is preserved in provenance.
-    const cs = row!.pricePerQuintal.provenance.conflictingSource;
+    const cs = row.pricePerQuintal.provenance.conflictingSource;
     expect(cs).toBeDefined();
     expect(cs!.sourceOrganization).toBe("Maharashtra State Agricultural Marketing Board (MSAMB)");
     expect(cs!.value).toBe(3600);
     expect(cs!.unit).toBe("INR_PER_QUINTAL");
     // Relationship detail preserves both.
-    expect(row!.sourceRelationship?.conflictingSource?.value).toBe(3600);
-    expect(row!.sourceRelationship?.primarySource.value).toBe(3750);
+    expect(row.sourceRelationship?.conflictingSource?.value).toBe(3600);
+    expect(row.sourceRelationship?.primarySource.value).toBe(3750);
   });
 
   it("14. SOURCE_SEMANTIC_DIFFERENCE does not become a conflict", () => {
@@ -340,17 +349,16 @@ describe("source relationship in the decision", () => {
     const msambIndex = indexMsambByIdentity([loserMsamb]);
     const decision = computeDecision(snapshot, baseInputs({ variety: "Local" }), routes, msambIndex);
     expect(decision.winner?.market).toBe("APMC Pune");
-    // Conflicted loser is preserved but not ranked as winner.
-    expect(decision.definitiveRanked.some((r) => r.market === "APMC Nashik")).toBe(true);
-    const loserRow = decision.definitiveRanked.find((r) => r.market === "APMC Nashik");
+    expect(decision.runnerUp).toBeNull();
+    // Only the eligible market is definitive ranked.
+    expect(decision.definitiveRanked.map((r) => r.market)).toEqual(["APMC Pune"]);
+    // Conflicted loser preserved separately, not in definitive ranking.
+    expect(decision.conflictedMarkets.map((r) => r.market)).toContain("APMC Nashik");
+    const loserRow = decision.conflictedMarkets.find((r) => r.market === "APMC Nashik");
     expect(loserRow!.sourceStatus).toBe("SOURCE_CONFLICT");
     expect(loserRow!.eligibleForDefinitiveRanking).toBe(false);
-    // Winner explanation sums exactly to the net gap.
-    if (decision.runnerUp) {
-      const actualGap = decision.winner!.netRealization!.value! - decision.runnerUp.netRealization!.value!;
-      const explained = decision.contributions.reduce((sum, c) => sum + c.amount, 0);
-      expect(roundRupees(explained)).toBe(roundRupees(actualGap));
-    }
+    // Winner explanation reconciles only eligible markets (no runner up → none).
+    expect(decision.contributions).toHaveLength(0);
   });
 
   it("17. Cross variety safety remains intact", () => {

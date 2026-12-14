@@ -94,8 +94,9 @@ export interface ConflictingSource {
   sourceName: string;
   sourceOrganization: string;
   sourceUrl?: string;
-  value: number;
-  unit: string;
+  /** Null when the conflicting source could not be read. Never fabricate zero. */
+  value: number | null;
+  unit: string | null;
   observationDate?: string;
   notes?: string;
 }
@@ -415,8 +416,10 @@ export interface SourceRef {
   sourceUrl?: string;
   recordIdentifier?: string;
   observationDate?: string;
-  value: number;
-  unit: string;
+  /** Null when no price value exists (e.g. an unavailable relationship).
+   * Never fabricate a zero to satisfy the type system. */
+  value: number | null;
+  unit: string | null;
   priceConcept: string; // e.g. "AGMARKNET modal price" or "MSAMB general price"
 }
 
@@ -483,6 +486,9 @@ export interface Decision {
   definitiveRanked: MarketComparison[];
   /** Eligible markets with partial seller-side cost data. Not ranked, not winners. */
   partialRanked: MarketComparison[];
+  /** Complete markets whose price source conflicts with an independent source.
+   * Preserved and shown, but never ranked and never the winner. */
+  conflictedMarkets: MarketComparison[];
   excluded: MarketComparison[];
   /** Comparison groups keyed by commodity|variety|grade for like-for-like comparison. */
   comparisonGroups: ComparisonGroup[];

@@ -349,3 +349,38 @@ source is silently preferred (not OGD, not MSAMB, not higher, not lower).
 
 OGD remains the primary decision source unless a separate deterministic policy is
 explicitly established and justified.
+
+## 17. Complete calculation versus definitive ranking eligibility
+
+A market's `calculationStatus` (economic completeness) and its eligibility for
+definitive ranking (source integrity) are independent concepts:
+
+| Concept | Meaning |
+| --- | --- |
+| `calculationStatus === COMPLETE` | The seller-side economic calculation is complete: gross and every applicable seller-borne cost are established. |
+| `eligibleForDefinitiveRanking === true` | The calculation is complete AND source integrity permits definitive ranking (not a source conflict, not unavailable). |
+
+A market can therefore be:
+
+- `COMPLETE` + eligible → ranked, can be winner or runner up.
+- `COMPLETE` + `SOURCE_CONFLICT` → not eligible; preserved and shown, but never ranked, never the winner, never a runner up.
+- `PARTIAL` → not ranked; calculation incomplete.
+
+`calculationStatus` is never corrupted to encode source trust. A conflicted market with
+complete seller costs remains `calculationStatus === COMPLETE`; its ineligibility is
+carried separately by `eligibleForDefinitiveRanking`.
+
+Definitive ranking collections contain **only eligible complete markets**:
+
+- `definitiveRanked` — every row has `calculationStatus === COMPLETE`,
+  `eligibleForDefinitiveRanking === true` and `rank !== null`.
+- `comparisonGroups[*].definitiveMarkets` — same invariant, scoped to the group.
+- `group.winner` — the highest eligible definitive market in the group, or `null`
+  when no eligible market exists.
+
+A separate `conflictedMarkets` collection holds complete-but-conflicted markets so
+they remain visible (observed price and provisional economics shown) without being
+definitive.
+
+A `SOURCE_CONFLICT` market is never silently resolved: not OGD, not MSAMB, not
+higher, not lower. Both observations are preserved and the discrepancy is shown.

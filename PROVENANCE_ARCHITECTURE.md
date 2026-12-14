@@ -168,3 +168,26 @@ pricePerQuintal  ₹3750 / quintal   OBSERVED
   secondary     MSAMB general price, record M-1003, ₹3500
   note          different price concepts; OGD modal remains the decision price
 ```
+
+### No fabricated zero in unavailable provenance
+
+An `UNAVAILABLE` relationship never invents a price to satisfy the type system.
+`primarySource.value` and `primarySource.unit` are `null`, never `0`. A `null`
+price means no verified source — it is never rendered as zero and never enters a
+calculation.
+
+### Complete versus eligible
+
+A market can be economically `calculationStatus === COMPLETE` yet ineligible for
+definitive ranking (`eligibleForDefinitiveRanking === false`) when its price source
+is `SOURCE_CONFLICT` or `UNAVAILABLE`. These are independent:
+
+- `calculationStatus` describes the seller-side economic calculation only.
+- `eligibleForDefinitiveRanking` describes whether source integrity permits the
+  market to be ranked or to win.
+
+Definitive ranking collections contain only eligible complete markets: every row in
+`definitiveRanked` and in `comparisonGroups[*].definitiveMarkets` has
+`calculationStatus === COMPLETE`, `eligibleForDefinitiveRanking === true` and
+`rank !== null`. Conflicted complete markets are preserved and shown separately
+(in `conflictedMarkets`) but are never definitive.

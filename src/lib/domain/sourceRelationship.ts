@@ -320,8 +320,8 @@ export function unavailableSourceRelationship(
       ...OGD_SOURCE_META,
       recordIdentifier: obs.sourceRecord,
       observationDate: obs.observationDate,
-      value: 0,
-      unit: UNIT,
+      value: null,
+      unit: null,
     },
     primaryPriceConcept: OGD_SOURCE_META.priceConcept,
     matchingIdentity: {

@@ -122,6 +122,7 @@ export async function GET(request: Request) {
     partialRanked: decision.partialRanked,
     comparisonGroups: decision.comparisonGroups,
     comparisonStatus: decision.comparisonStatus,
+    conflictedMarkets: decision.conflictedMarkets,
     excluded: decision.excluded,
     contributions: decision.contributions,
     costSpectrum: decision.costSpectrum,

@@ -608,10 +608,11 @@ export function computeDecision(
     }
   }
 
-  // Ranking is purely by computed definitive net realization. Only COMPLETE markets
-  // can be ranked, and only markets eligible for definitive ranking (i.e. not in a
-  // source conflict) can be the winner. Source-conflicted markets are preserved and
-  // shown, but are never ranked as definitive and never the winner.
+  // completePool = every market whose seller-side calculation is complete.
+  // eligibleComplete = complete AND source-integrity permits definitive ranking.
+  // A COMPLETE market in SOURCE_CONFLICT is economically complete but is not
+  // eligible for definitive ranking. It is preserved and shown, but it is never
+  // ranked, never the winner and never a runner up.
   completePool.sort((a, b) => {
     const netDiff = (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0);
     if (netDiff !== 0) return netDiff;
@@ -622,7 +623,9 @@ export function computeDecision(
   });
 
   const eligibleComplete = completePool.filter((r) => r.eligibleForDefinitiveRanking);
-  const ineligibleComplete = completePool.filter((r) => !r.eligibleForDefinitiveRanking);
+  const conflictedComplete = completePool.filter(
+    (r) => !r.eligibleForDefinitiveRanking,
+  );
 
   // Cross-comparison-group comparisons must not produce a single definitive winner.
   const comparisonGroupMap = new Map<string, MarketComparison[]>();
@@ -633,6 +636,7 @@ export function computeDecision(
   }
   const singleGroup = comparisonGroupMap.size === 1;
 
+  // Only eligible complete markets may be winner / runner up / ranked.
   const winner = singleGroup ? (eligibleComplete[0] ?? null) : null;
   const runnerUp = singleGroup ? (eligibleComplete[1] ?? null) : null;
 
@@ -649,28 +653,32 @@ export function computeDecision(
     });
   }
 
-  // Only rank within a single comparison group, and only eligible markets carry a
-  // definitive rank. Source-conflicted markets keep rank null and are shown after
-  // the ranked markets so the farmer still sees their observed values.
+  // Assign ranks and difference-from-winner only to eligible complete markets, only
+  // within a single comparison group. Conflicted and partial markets carry no rank
+  // and no difference from winner.
   if (singleGroup && winner) {
     eligibleComplete.forEach((row, index) => {
       row.rank = index + 1;
       row.differenceFromWinner = differenceFromWinner(row, winner);
     });
-    ineligibleComplete.forEach((row) => {
-      row.rank = null;
-      row.differenceFromWinner = differenceFromWinner(row, winner);
-    });
-  } else if (singleGroup && !winner && eligibleComplete.length > 0) {
-    // All markets are source-conflicted: none can win, but each is compared to the
-    // best eligible net for direction only.
-    const best = eligibleComplete[0];
-    ineligibleComplete.forEach((row) => {
-      row.rank = null;
-      row.differenceFromWinner = best
-        ? differenceFromWinner(row, best)
-        : unavailable("Difference from winner", "INR", "No eligible winner.");
-    });
+  }
+  for (const row of conflictedComplete) {
+    row.rank = null;
+    row.differenceFromWinner = unavailable(
+      "Difference from winner",
+      "INR",
+      "Source conflict: market is not eligible for definitive ranking.",
+      `difference:${row.observation.id}`,
+    );
+  }
+  for (const row of partialPool) {
+    row.rank = null;
+    row.differenceFromWinner = unavailable(
+      "Difference from winner",
+      "INR",
+      "Partial market: not eligible for definitive ranking.",
+      `difference:${row.observation.id}`,
+    );
   }
 
   // Partial markets are provisionally ordered by net after known seller costs so the
@@ -688,9 +696,11 @@ export function computeDecision(
 
   const comparisonGroups: ComparisonGroup[] = [];
   for (const [key, markets] of comparisonGroupMap) {
-    const def = markets.filter((m) => m.calculationStatus === "COMPLETE");
+    const def = markets
+      .filter((m) => m.calculationStatus === "COMPLETE")
+      .filter((m) => m.eligibleForDefinitiveRanking)
+      .sort((a, b) => (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0));
     const part = markets.filter((m) => m.calculationStatus !== "COMPLETE");
-    def.sort((a, b) => (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0));
     const parts = key.split("|");
     comparisonGroups.push({
       commodity: parts[0],
@@ -729,8 +739,9 @@ export function computeDecision(
     definitiveRanked:
       comparisonStatus === "CROSS_VARIETY" || comparisonStatus === "CROSS_GRADE"
         ? []
-        : [...eligibleComplete, ...ineligibleComplete],
+        : eligibleComplete,
     partialRanked: partialPool,
+    conflictedMarkets: conflictedComplete,
     excluded,
     comparisonGroups,
     comparisonStatus,
@@ -739,7 +750,14 @@ export function computeDecision(
     grossSpread,
     rankingBasis:
       "Markets are ranked by definitive farmer net realization: observed gross sale value minus every established seller-borne cost (transport, hamali, weighing and storage when applicable). Market fee and commission / ADT are buyer borne and are not deducted. Only markets with complete seller-side cost data can be ranked, and a definitive winner is only declared when compared markets are of a single variety. Ties break on the shorter road distance, then on market name. No weight is applied and no result is overridden.",
-    caveats: buildCaveats(snapshot, inputs, completePool, partialPool, excluded),
+    caveats: [
+      ...buildCaveats(snapshot, inputs, completePool, partialPool, excluded),
+      ...(conflictedComplete.length > 0
+        ? [
+            "One or more complete markets were excluded from definitive ranking because their price source conflicts with an independent source.",
+          ]
+        : []),
+    ],
     snapshot: {
       observationDates: snapshot.observationDates,
       retrievedAt: snapshot.retrieval.retrievedAt,

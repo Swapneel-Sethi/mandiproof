@@ -82,6 +82,15 @@ as equivalent to AGMARKNET "modal price", never averaged, and never silently sub
 A market in `SOURCE_CONFLICT` keeps both observations visible but cannot produce a
 definitive winner.
 
+**Complete calculation is not the same as definitive ranking.** A market whose
+seller-side costs are fully established (`calculationStatus === COMPLETE`) can still be
+ineligible for definitive ranking (`eligibleForDefinitiveRanking === false`) when its
+price source conflicts with an independent source. Such a market keeps
+`calculationStatus === COMPLETE` — its economic calculation is not corrupted — but it
+is excluded from `definitiveRanked`, from `comparisonGroups[*].definitiveMarkets`, and
+from winner / runner up selection. It remains visible separately so the farmer sees the
+observed values and the reason it is not definitive.
+
 ### What this source does not provide
 
 The OGD resource currently exposes a single observation date. That means:

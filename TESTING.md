@@ -4,9 +4,10 @@
 npm test
 ```
 
-Vitest, one suite, 71 tests, all passing at the time of writing (51 engine tests in
-`tests/engine.test.ts` and 20 source relationship tests in
-`tests/sourceRelationship.test.ts`).
+Vitest, one suite, 86 tests, all passing at the time of writing (51 engine tests in
+`tests/engine.test.ts`, 20 source relationship tests in
+`tests/sourceRelationship.test.ts` and 15 source conflict exclusion tests in
+`tests/sourceConflict.test.ts`).
 
 ## Fixtures are real
 
@@ -56,6 +57,7 @@ is stated in the test as the input it is.
 | Cross-variety | no variety selected yields `comparisonStatus: CROSS_VARIETY`, `winner: null`, empty `definitiveRanked`, variety groups visible |
 | Buyer charges | market fee and commission are `BUYER` borne and never reduce farmer net |
 | Source relationship | exact semantic match same value → `CORROBORATED`; same value different value → `SOURCE_CONFLICT`; modal vs general → `SOURCE_SEMANTIC_DIFFERENCE`; different variety/grade/date/market/unit → no match (`SINGLE_SOURCE`); no source → `UNAVAILABLE`; `CORROBORATED` remains eligible; `SOURCE_CONFLICT` excluded from winner but both observations preserved; `SOURCE_SEMANTIC_DIFFERENCE` does not become a conflict; OGD modal remains the decision price |
+| Source conflict exclusion | `SOURCE_CONFLICT` absent from `definitiveRanked` and from `comparisonGroups[*].definitiveMarkets`; conflict-only group has `winner: null`; eligible market beats a conflicted higher-net market; two eligible plus one conflict yields exactly two definitive markets; conflicted market has `rank: null` and `differenceFromWinner` unavailable; conflicted market is never `runnerUp` and contributes nothing to the winner explanation; group winner chosen only from eligible complete markets; `calculationStatus` stays `COMPLETE` for conflicted markets |
 | AI degradation | with no Adaption key the interpreter returns a clean failure rather than throwing |
 
 ## What is deliberately not covered
@@ -77,7 +79,7 @@ npm start
 curl "http://localhost:3000/api/decide?commodity=Onion&qty=200&unit=quintal&origin=Nashik&rate=18"
 ```
 
-Check the response by hand: gross equals price times 200 quintal; transport equals distance times 18; hamali and weighing apply per quintal; market fee and commission are buyer borne and not deducted; `net_realization` equals gross minus `known_seller_borne_total` only when complete; cross-variety (no `variety`) returns `winner: null` and empty `definitiveRanked`; every market exposes `sourceStatus` (`SINGLE_SOURCE` in this build since MSAMB is not retrieved) and `eligibleForDefinitiveRanking`.
+Check the response by hand: gross equals price times 200 quintal; transport equals distance times 18; hamali and weighing apply per quintal; market fee and commission are buyer borne and not deducted; `net_realization` equals gross minus `known_seller_borne_total` only when complete; cross-variety (no `variety`) returns `winner: null` and empty `definitiveRanked`; every market exposes `sourceStatus` (`SINGLE_SOURCE` in this build since MSAMB is not retrieved) and `eligibleForDefinitiveRanking`; every row in `definitiveRanked` has `calculationStatus === "COMPLETE"`, `eligibleForDefinitiveRanking === true` and `rank !== null`.
 
 To confirm no synthetic data:
 

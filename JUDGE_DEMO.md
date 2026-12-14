@@ -86,6 +86,11 @@ status chip:
 - "Source conflict — not ranked" — same semantic price, different values; both
   observations are preserved but the market cannot be the definitive winner.
 
+A market can have complete seller-side cost data yet be ineligible for definitive
+ranking when its price source conflicts. Its economic calculation stays "complete"
+but it is excluded from the winner, the ranking and the "best market" language —
+shown visibly, but not definitive.
+
 Open `/sources` to see OGD as the primary price source and MSAMB listed as an independent
 corroboration source that is not retrieved in this build. Emphasize: MSAMB never replaces
 OGD, and `general price` is never treated as `modal price`.

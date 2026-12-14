@@ -857,10 +857,7 @@ export function ExcludedMarkets({ excluded }: { excluded: MarketComparison[] }) 
 }
 
 export function SourceConflicts({ decision }: { decision: Decision }) {
-  const conflicts = [
-    ...decision.definitiveRanked,
-    ...decision.partialRanked,
-  ].filter((r) => r.sourceStatus === "SOURCE_CONFLICT");
+  const conflicts = decision.conflictedMarkets;
   if (conflicts.length === 0) return null;
 
   return (
@@ -896,7 +893,7 @@ export function SourceConflicts({ decision }: { decision: Decision }) {
                 {cs && (
                   <li>
                     <strong className="text-ink">MSAMB general price:</strong>{" "}
-                    {formatInr(cs.value)} per quintal
+                    {cs.value === null ? "Unavailable" : formatInr(cs.value)} per quintal
                   </li>
                 )}
               </ul>

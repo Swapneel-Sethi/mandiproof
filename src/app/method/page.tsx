@@ -159,6 +159,13 @@ export default function MethodPage() {
           Matching requires commodity, market, variety, grade, observation date and unit
           to agree. Matching on commodity, market and date alone is never enough.
         </p>
+        <p className="mt-2 max-w-prose text-body-md text-body">
+          "Complete" seller-side cost data is not the same as "eligible for definitive
+          ranking." A market whose costs are complete can still be ineligible when its
+          price source conflicts with an independent source. It remains visible but is
+          never ranked and never the winner; its economic calculation status is not
+          corrupted to encode source trust.
+        </p>
       </section>
 
       <section aria-labelledby="eligibility" className="mt-10">
