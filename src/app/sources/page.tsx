@@ -22,6 +22,11 @@ export default function SourcesPage() {
   const snapshot = getSnapshot();
   const meta = snapshotMeta();
   const latest = snapshot.observationDates[snapshot.observationDates.length - 1];
+  const latestGeocodeRetrievedAt = Object.values(snapshot.markets)
+    .map((market) => market.geocodeRetrievedAt)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
 
   const rows: SourceRow[] = [
     {
@@ -34,7 +39,7 @@ export default function SourcesPage() {
       classification: "Observed",
       refresh: "Manual ingest run, recorded with retrieval timestamp",
       fallback: "Serve the last snapshot and display its observation date. Never estimate a price.",
-      verified: formatDate(latest),
+      verified: formatTimestamp(meta.retrievedAt),
     },
     {
       name: snapshot.geoSource.name,
@@ -46,7 +51,7 @@ export default function SourcesPage() {
       classification: "Observed",
       refresh: "Only when a new market appears in the government release",
       fallback: "District centre with an explicit precision label, or no coordinates at all",
-      verified: formatDate(latest),
+      verified: latestGeocodeRetrievedAt ? formatTimestamp(latestGeocodeRetrievedAt) : "Not recorded",
     },
     {
       name: "OSRM route table service",
@@ -58,7 +63,7 @@ export default function SourcesPage() {
       classification: "Derived",
       refresh: "Per request, cached in process for identical origin and market pairs",
       fallback: "Road distance shown as unavailable. A straight line distance is never substituted.",
-      verified: formatDate(new Date().toISOString().slice(0, 10)),
+      verified: "Not recorded",
     },
     {
       name: "Adaption chat completions",
