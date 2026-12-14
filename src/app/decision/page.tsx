@@ -261,6 +261,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
 
       <AssumptionPanel
         inputs={inputs}
+        originValue={first(params.origin) ?? origin!.label}
         commodityOptions={listCommodities().map((c) => c.commodity)}
         originOptions={listOrigins().map((o) => o.label)}
         varietyOptions={varietiesFor(snapshot, inputs.commodity)}
