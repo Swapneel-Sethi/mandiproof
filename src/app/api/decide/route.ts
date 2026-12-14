@@ -3,6 +3,7 @@ import { findCommodity, getSnapshot, resolveOrigin } from "@/lib/data/repository
 import { computeDecision, selectCandidates } from "@/lib/domain/engine";
 import type { FarmerInputs, MarketLocation } from "@/lib/domain/types";
 import { createRouteProvider } from "@/lib/routing/osrm";
+import { normaliseUnit, unitToKg } from "@/lib/domain/measures";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   const commodityQuery = url.searchParams.get("commodity") ?? "";
   const originQuery = url.searchParams.get("origin") ?? "";
   const qtyRaw = url.searchParams.get("qty");
-  const unit = url.searchParams.get("unit") ?? "quintal";
+  const unit = normaliseUnit(url.searchParams.get("unit"));
 
   const commodity = findCommodity(commodityQuery);
   const origin = resolveOrigin(originQuery);
@@ -36,7 +37,14 @@ export async function GET(request: Request) {
     );
   }
 
-  const quantityKg = unit === "kg" ? quantity : unit === "tonne" ? quantity * 1000 : quantity * 100;
+  if (!unit) {
+    return NextResponse.json(
+      { ok: false, error: "unit must be kg, quintal or tonne" },
+      { status: 400 },
+    );
+  }
+
+  const quantityKg = unitToKg(quantity, unit);
   const snapshot = getSnapshot();
   const candidates = selectCandidates(snapshot, commodity.commodity, url.searchParams.get("variety"));
 
