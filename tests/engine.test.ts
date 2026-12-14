@@ -25,6 +25,7 @@ import {
   unitToKg,
 } from "@/lib/domain/measures";
 import type { FarmerInputs, MarketLocation, RouteTable, Snapshot } from "@/lib/domain/types";
+import { resolveOrigin } from "@/lib/data/repository";
 
 const snapshot = snapshotJson as unknown as Snapshot;
 
@@ -1190,5 +1191,59 @@ describe("nullability safety regression", () => {
         }
       }
     }
+  });
+});
+
+
+describe("origin resolution semantics", () => {
+  it("resolves a district selector to the district centre", () => {
+    const origin = resolveOrigin("Mumbai");
+    expect(origin).not.toBeNull();
+    expect(origin!.matchedAs).toBe("district");
+    expect(origin!.precision).toBe("district");
+    expect(origin!.label).toBe(snapshot.districts.Mumbai.name);
+    expect(origin!.latitude).toBe(snapshot.districts.Mumbai.latitude);
+    expect(origin!.longitude).toBe(snapshot.districts.Mumbai.longitude);
+  });
+
+  it("preserves an explicit market origin when the market is named", () => {
+    const origin = resolveOrigin("APMC Mumbai");
+    expect(origin).not.toBeNull();
+    expect(origin!.matchedAs).toBe("market");
+    expect(origin!.label).toBe("APMC Mumbai");
+  });
+});
+
+describe("transport caveat semantics", () => {
+  it("does not claim transport is unavailable for every market when one route is missing", () => {
+    const markets = marketsFor("Potato");
+    const missingMarket = markets[0];
+    const routes = routeTableFor(markets, { lat: snapshot.districts.Mumbai.latitude, lon: snapshot.districts.Mumbai.longitude }, {
+      [missingMarket.name]: null,
+    });
+
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Potato",
+        quantityKg: 6700,
+        originLabel: "Mumbai",
+        originLat: snapshot.districts.Mumbai.latitude,
+        originLon: snapshot.districts.Mumbai.longitude,
+        originPrecision: "district",
+        variety: null,
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    expect(decision.caveats.some((c) => c.includes("Transport is not available for any compared market"))).toBe(false);
+    expect(
+      decision.caveats.some(
+        (c) => c.includes("1 compared market") && c.includes("no usable transport estimate"),
+      ),
+    ).toBe(true);
   });
 });
