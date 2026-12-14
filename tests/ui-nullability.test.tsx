@@ -16,6 +16,7 @@ import {
   ComparisonTable,
   WinnerEvidence,
   ContributionTable,
+  AssumptionPanel,
 } from "@/components/DecisionSections";
 import type {
   Measure,
@@ -262,5 +263,24 @@ describe("UI nullability rendering - Banana production shape", () => {
     expect(html).not.toContain("Winner");
     // Net realization shown as unavailable (partial markets).
     expect(html).toContain("Unavailable");
+  });
+});
+
+
+describe("UI farmer transport input", () => {
+  it("does not expose a freight rate input and explains automatic transport estimation", () => {
+    const html = renderToString(
+      <AssumptionPanel
+        inputs={baseInputs({ freightRatePerKm: 7 })}
+        commodityOptions={["Onion"]}
+        originOptions={["Nashik"]}
+        varietyOptions={["Local"]}
+      />,
+    );
+
+    expect(html).not.toContain("Freight rate");
+    expect(html).not.toContain("per km");
+    expect(html).toContain("Transport is estimated automatically");
+    expect(html).toContain("evidence-backed freight benchmarks");
   });
 });
