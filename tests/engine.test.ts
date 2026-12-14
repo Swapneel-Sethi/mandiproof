@@ -18,8 +18,10 @@ import {
 import {
   formatMeasure,
   kgToQuintal,
+  normaliseUnit,
   roundRupees,
   roundTo,
+  unitToKg,
 } from "@/lib/domain/measures";
 import type { FarmerInputs, MarketLocation, RouteTable, Snapshot } from "@/lib/domain/types";
 
@@ -127,6 +129,31 @@ describe("unit conversion", () => {
   it("rounds rupee amounts to the nearest rupee", () => {
     expect(roundRupees(1234.4)).toBe(1234);
     expect(roundRupees(1234.5)).toBe(1235);
+  });
+});
+
+describe("quantity unit normalization", () => {
+  it("normalises case and whitespace consistently", () => {
+    expect(normaliseUnit("kg")).toBe("kg");
+    expect(normaliseUnit(" KG ")).toBe("kg");
+    expect(normaliseUnit("Quintal")).toBe("quintal");
+    expect(normaliseUnit("  QUINTAL  ")).toBe("quintal");
+    expect(normaliseUnit("tonne")).toBe("tonne");
+    expect(normaliseUnit(" TONNE ")).toBe("tonne");
+    expect(normaliseUnit("lbs")).toBeNull();
+  });
+
+  it("converts common farmer quantity units to kilograms", () => {
+    expect(unitToKg(150, "quintal")).toBe(15_000);
+    expect(unitToKg(200, "quintal")).toBe(20_000);
+    expect(unitToKg(1, "tonne")).toBe(1_000);
+    expect(unitToKg(1_000, "kg")).toBe(1_000);
+  });
+
+  it("defaults a missing unit to kilograms", () => {
+    expect(normaliseUnit(null)).toBe("kg");
+    expect(normaliseUnit("")).toBe("kg");
+    expect(normaliseUnit("   ")).toBe("kg");
   });
 });
 
