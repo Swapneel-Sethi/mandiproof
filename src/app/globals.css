@@ -1,0 +1,134 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Figures must align in columns, so numbers use tabular lining. */
+  .tnum {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  a {
+    @apply text-link underline-offset-2;
+  }
+
+  :focus-visible {
+    outline: 2px solid #1e4b39;
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  caption {
+    text-align: left;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center rounded-pill px-5 py-2.5 text-label-md
+      font-medium transition-colors focus-visible:outline focus-visible:outline-2
+      focus-visible:outline-offset-2 focus-visible:outline-forest;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary text-on-primary hover:bg-primary-active;
+  }
+
+  .btn-secondary {
+    @apply btn border border-hairline-strong bg-canvas text-ink hover:bg-surface-soft;
+  }
+
+  .btn-ghost {
+    @apply btn text-ink hover:bg-surface-strong;
+  }
+
+  .card {
+    @apply rounded-lg border border-hairline bg-canvas;
+  }
+
+  .card-flat {
+    @apply rounded-lg bg-surface-soft;
+  }
+
+  .field-label {
+    @apply block text-caption uppercase tracking-wide text-muted mb-1.5;
+  }
+
+  .field {
+    @apply w-full rounded-md border border-hairline-strong bg-canvas px-3 py-2.5
+      text-body-md text-ink placeholder:text-muted focus:border-forest
+      focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1
+      focus-visible:outline-forest;
+  }
+
+  /* Data class chips. Never rely on colour alone: every chip carries its label. */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5
+      text-micro uppercase tracking-wider;
+  }
+
+  .chip-observed {
+    @apply chip border-forest/30 bg-forest-soft text-forest;
+  }
+
+  .chip-derived {
+    @apply chip border-info/30 bg-[#EDF3F9] text-info;
+  }
+
+  .chip-user {
+    @apply chip border-warning/30 bg-cream text-warning;
+  }
+
+  .chip-estimated {
+    @apply chip border-coral/30 bg-coral-soft text-coral;
+  }
+
+  .chip-unavailable {
+    @apply chip border-hairline-strong bg-surface-strong text-muted;
+  }
+
+  .rule {
+    @apply border-t border-hairline;
+  }
+
+  .section-title {
+    @apply text-title-lg text-ink;
+  }
+
+  .source-line {
+    @apply mt-1.5 text-[12px] leading-snug text-muted;
+  }
+
+  .skip-link {
+    @apply absolute left-3 top-3 -translate-y-16 rounded-md bg-ink px-4 py-2
+      text-body-md text-canvas focus:translate-y-0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

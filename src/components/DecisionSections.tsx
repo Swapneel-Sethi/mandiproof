@@ -1,0 +1,652 @@
+import type {
+  CostSpectrumEntry,
+  Contribution,
+  Decision,
+  FarmerInputs,
+  MarketComparison,
+} from "@/lib/domain/types";
+import { COST_LABELS } from "@/lib/domain/engine";
+import { formatInr, formatNumber, roundRupees } from "@/lib/domain/measures";
+import { MeasureValue, SourceLine } from "./MeasureValue";
+
+export function SectionHeading({
+  children,
+  hint,
+}: {
+  children: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <div className="mb-4">
+      <h2 className="section-title">{children}</h2>
+      {hint && <p className="mt-1 max-w-prose text-body-md text-body">{hint}</p>}
+    </div>
+  );
+}
+
+export function WinnerCard({ decision }: { decision: Decision }) {
+  const winner = decision.winner;
+  if (!winner) {
+    return (
+      <div className="rounded-lg bg-surface-dark px-6 py-8 text-canvas">
+        <p className="text-title-md">No market could be ranked</p>
+        <p className="mt-2 max-w-prose text-body-md text-canvas/80">
+          Every candidate market is missing something required for a comparison. The
+          reasons are listed below. Nothing is estimated to fill the gap.
+        </p>
+      </div>
+    );
+  }
+
+  const rankedCount = decision.ranked.length;
+
+  return (
+    <section aria-labelledby="winner-heading" className="rounded-lg bg-forest px-6 py-7 text-white sm:px-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="text-caption uppercase tracking-wider text-white/70">
+          Best net realization
+        </p>
+        <p className="text-caption text-white/70">
+          Rank 1 of {rankedCount} compared {rankedCount === 1 ? "market" : "markets"}
+        </p>
+      </div>
+
+      <h2 id="winner-heading" className="mt-1 text-display-md text-white">
+        {winner.market}
+      </h2>
+      <p className="mt-0.5 text-body-md text-white/75">
+        {winner.district} district · variety {winner.observation.variety || "not stated"} ·
+        grade {winner.observation.grade || "not stated"}
+      </p>
+
+      <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p className="text-caption uppercase tracking-wider text-white/60">
+            Net realization
+          </p>
+          <p className="tnum text-display-md text-white">
+            {winner.net.value === null ? "Unavailable" : formatInr(winner.net.value)}
+          </p>
+          <p className="mt-1 text-caption text-white/70">
+            {winner.net.provenance.confidence === "low"
+              ? "Partial, see excluded costs"
+              : "Derived from observed price and known costs"}
+          </p>
+        </div>
+        <div>
+          <p className="text-caption uppercase tracking-wider text-white/60">
+            Gross sale value
+          </p>
+          <p className="tnum text-display-md text-white">
+            {winner.gross.value === null ? "Unavailable" : formatInr(winner.gross.value)}
+          </p>
+          <p className="mt-1 text-caption text-white/70">
+            {formatNumber(winner.observation.modalPrice)} per quintal observed
+          </p>
+        </div>
+        <div>
+          <p className="text-caption uppercase tracking-wider text-white/60">
+            Total cost
+          </p>
+          <p className="tnum text-display-md text-white">
+            {winner.totalCost.value === null
+              ? "Unavailable"
+              : formatInr(winner.totalCost.value)}
+          </p>
+          <p className="mt-1 text-caption text-white/70">
+            {winner.incomplete
+              ? `${winner.missingComponents.length} component${
+                  winner.missingComponents.length === 1 ? "" : "s"
+                } not established`
+              : "All components established"}
+          </p>
+        </div>
+        <div>
+          <p className="text-caption uppercase tracking-wider text-white/60">
+            Per quintal and per kg
+          </p>
+          <p className="tnum text-title-md text-white">
+            {winner.netPerQuintal.value === null
+              ? "Unavailable"
+              : `${formatInr(winner.netPerQuintal.value)} / quintal`}
+          </p>
+          <p className="tnum mt-1 text-body-md text-white/80">
+            {winner.netPerKg.value === null
+              ? "Unavailable"
+              : `${formatInr(winner.netPerKg.value, true)} / kg`}
+          </p>
+        </div>
+      </div>
+
+      {decision.runnerUp && (
+        <p className="mt-6 border-t border-white/20 pt-4 text-body-md text-white/85">
+          Beats {decision.runnerUp.market} by{" "}
+          <strong className="font-medium text-white">
+            {formatInr(
+              roundRupees(
+                (winner.net.value ?? 0) - (decision.runnerUp.net.value ?? 0),
+              ),
+            )}
+          </strong>{" "}
+          on the same quantity and the same cost assumptions.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function CaveatList({ caveats }: { caveats: string[] }) {
+  if (caveats.length === 0) return null;
+  return (
+    <section aria-labelledby="caveats-heading" className="mt-6 rounded-lg border border-hairline bg-cream px-5 py-4">
+      <h2 id="caveats-heading" className="text-label-md text-ink">
+        What this comparison does not cover
+      </h2>
+      <ul className="mt-2 space-y-1.5">
+        {caveats.map((caveat) => (
+          <li key={caveat} className="text-body-md text-body">
+            {caveat}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function ContributionTable({
+  contributions,
+  winner,
+  runnerUp,
+}: {
+  contributions: Contribution[];
+  winner: MarketComparison;
+  runnerUp: MarketComparison | null;
+}) {
+  if (!runnerUp) return null;
+  const total = contributions.reduce((sum, c) => sum + c.amount, 0);
+
+  return (
+    <section aria-labelledby="why-heading" className="mt-10">
+      <SectionHeading hint={`${winner.market} against ${runnerUp.market}, component by component. Every figure below is the difference between two computed values.`}>
+        <span id="why-heading">Why this market wins</span>
+      </SectionHeading>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left">
+          <caption className="sr-only">
+            Contribution of each factor to the difference in net realization between
+            the winning market and the second ranked market
+          </caption>
+          <thead>
+            <tr className="border-b border-hairline">
+              <th scope="col" className="py-2 pr-4 text-caption uppercase tracking-wide text-muted">
+                Factor
+              </th>
+              <th scope="col" className="py-2 pr-4 text-caption uppercase tracking-wide text-muted">
+                Advantage to {winner.market}
+              </th>
+              <th scope="col" className="py-2 text-caption uppercase tracking-wide text-muted">
+                Detail
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {contributions.map((item) => (
+              <tr key={item.key} className="border-b border-hairline last:border-0">
+                <th scope="row" className="py-2.5 pr-4 text-body-md font-normal text-ink">
+                  {item.key === "price" ? item.label : COST_LABELS[item.key]}
+                </th>
+                <td
+                  className={`tnum py-2.5 pr-4 text-body-md ${
+                    item.amount === 0 ? "text-muted" : "text-ink"
+                  }`}
+                >
+                  {item.amount === 0
+                    ? "No effect"
+                    : `${item.amount > 0 ? "+" : "−"}${formatInr(Math.abs(item.amount))}`}
+                </td>
+                <td className="py-2.5 text-body-md text-body">{item.explanation}</td>
+              </tr>
+            ))}
+            <tr>
+              <th scope="row" className="py-3 pr-4 text-label-md text-ink">
+                Total advantage
+              </th>
+              <td className="tnum py-3 pr-4 text-label-md text-ink">
+                {total >= 0 ? "+" : "−"}
+                {formatInr(Math.abs(total))}
+              </td>
+              <td className="py-3 text-body-md text-body">
+                Equals the difference in net realization between the two markets.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function ComparisonTable({ decision }: { decision: Decision }) {
+  const { ranked } = decision;
+  if (ranked.length === 0) return null;
+
+  return (
+    <section aria-labelledby="comparison-heading" className="mt-10">
+      <SectionHeading hint="Every eligible market, in rank order. Scroll sideways on a phone. The winner is rank 1 and is labelled as such, not marked by colour alone.">
+        <span id="comparison-heading">Market comparison</span>
+      </SectionHeading>
+
+      <div className="overflow-x-auto rounded-lg border border-hairline">
+        <table className="w-full min-w-[900px] text-left">
+          <caption className="sr-only">
+            Comparison of {ranked.length} Maharashtra markets by net realization for{" "}
+            {decision.inputs.commodity}, {decision.inputs.quantityKg} kg from{" "}
+            {decision.inputs.originLabel}
+          </caption>
+          <thead className="bg-surface-soft">
+            <tr>
+              <th scope="col" className="sticky left-0 z-10 bg-surface-soft px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                Market
+              </th>
+              <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                Variety
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                Price / quintal
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                Road distance
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                Gross
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                Total cost
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                Net
+              </th>
+              <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                vs winner
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map((row) => (
+              <tr
+                key={row.observation.id}
+                className={`border-t border-hairline ${
+                  row.rank === 1 ? "bg-forest-soft" : ""
+                }`}
+              >
+                <th
+                  scope="row"
+                  className={`sticky left-0 z-10 px-3 py-2.5 text-body-md font-normal ${
+                    row.rank === 1 ? "bg-forest-soft text-ink" : "bg-canvas text-ink"
+                  }`}
+                >
+                  <span className="tnum mr-1.5 text-muted">{row.rank}.</span>
+                  {row.market}
+                  {row.rank === 1 && (
+                    <span className="ml-2 chip border-forest/30 bg-white text-forest">
+                      Winner
+                    </span>
+                  )}
+                  {row.incomplete && (
+                    <span className="ml-2 chip-unavailable">Partial</span>
+                  )}
+                  <span className="block text-micro text-muted">{row.district}</span>
+                </th>
+                <td className="px-3 py-2.5 text-body-md text-body">
+                  {row.observation.variety || "Not stated"}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                  {formatInr(row.observation.modalPrice)}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                  {row.distance.value === null
+                    ? "Unavailable"
+                    : `${formatNumber(row.distance.value, 1)} km`}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                  {row.gross.value === null ? "Unavailable" : formatInr(row.gross.value)}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                  {row.totalCost.value === null
+                    ? "Unavailable"
+                    : formatInr(row.totalCost.value)}
+                  {row.incomplete && (
+                    <span className="block text-micro text-muted">partial</span>
+                  )}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                  {row.net.value === null ? "Unavailable" : formatInr(row.net.value)}
+                </td>
+                <td className="tnum px-3 py-2.5 text-right text-body-md text-body">
+                  {row.differenceFromWinner.value === null
+                    ? "Unavailable"
+                    : row.differenceFromWinner.value === 0
+                      ? "Best"
+                      : `−${formatInr(Math.abs(row.differenceFromWinner.value))}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function CostSpectrum({ entries }: { entries: CostSpectrumEntry[] }) {
+  const available = entries.filter((entry) => entry.min !== null);
+  const unavailable = entries.filter((entry) => entry.min === null);
+  if (entries.length === 0) return null;
+
+  return (
+    <section aria-labelledby="cost-heading" className="mt-10">
+      <SectionHeading hint="Cheapest and most expensive market for each cost component across the compared markets. Where a component could not be established anywhere, it is listed as unavailable instead of being given a range.">
+        <span id="cost-heading">Cost spectrum</span>
+      </SectionHeading>
+
+      {available.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-hairline">
+          <table className="w-full min-w-[640px] text-left">
+            <caption className="sr-only">Cost component ranges across compared markets</caption>
+            <thead className="bg-surface-soft">
+              <tr>
+                <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                  Component
+                </th>
+                <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                  Cheapest
+                </th>
+                <th scope="col" className="px-3 py-2 text-caption uppercase tracking-wide text-muted">
+                  Most expensive
+                </th>
+                <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                  Spread
+                </th>
+                <th scope="col" className="px-3 py-2 text-right text-caption uppercase tracking-wide text-muted">
+                  Markets
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {available.map((entry) => (
+                <tr key={entry.key} className="border-t border-hairline">
+                  <th scope="row" className="px-3 py-2.5 text-body-md font-normal text-ink">
+                    {entry.label}
+                  </th>
+                  <td className="px-3 py-2.5 text-body-md text-body">
+                    <span className="tnum text-ink">{formatInr(entry.min!)}</span>
+                    <span className="block text-micro text-muted">{entry.minMarket}</span>
+                  </td>
+                  <td className="px-3 py-2.5 text-body-md text-body">
+                    <span className="tnum text-ink">{formatInr(entry.max!)}</span>
+                    <span className="block text-micro text-muted">{entry.maxMarket}</span>
+                  </td>
+                  <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
+                    {formatInr(entry.spread ?? 0)}
+                  </td>
+                  <td className="tnum px-3 py-2.5 text-right text-body-md text-muted">
+                    {entry.availableInMarkets}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {unavailable.length > 0 && (
+        <div className="mt-4 rounded-lg border border-hairline bg-surface-soft px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">
+            Not available in any compared market
+          </p>
+          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+            {unavailable.map((entry) => (
+              <li key={entry.key} className="text-body-md text-body">
+                {entry.label}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-caption text-muted">
+            These were not estimated. Enter them in the assumptions panel if you know
+            the real rate.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function WinnerEvidence({ winner }: { winner: MarketComparison }) {
+  return (
+    <section aria-labelledby="evidence-heading" className="mt-10">
+      <SectionHeading hint="The full source chain for the winning market. Every value traces to a record, a route or an input you entered.">
+        <span id="evidence-heading">Source of every number</span>
+      </SectionHeading>
+
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="rounded-lg border border-hairline px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">Modal price</p>
+          <MeasureValue measure={winner.pricePerQuintal} showCalculation />
+        </div>
+        <div className="rounded-lg border border-hairline px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">Road distance</p>
+          <MeasureValue measure={winner.distance} showCalculation />
+        </div>
+        <div className="rounded-lg border border-hairline px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">Gross sale value</p>
+          <MeasureValue measure={winner.gross} showCalculation />
+        </div>
+        {winner.components.map((component) => (
+          <div
+            key={component.key}
+            className="rounded-lg border border-hairline px-4 py-3"
+          >
+            <p className="text-caption uppercase tracking-wide text-muted">
+              {component.label}
+            </p>
+            <MeasureValue measure={component.measure} showCalculation />
+          </div>
+        ))}
+        <div className="rounded-lg border border-hairline px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">Total cost</p>
+          <MeasureValue measure={winner.totalCost} showCalculation />
+        </div>
+        <div className="rounded-lg border border-hairline px-4 py-3">
+          <p className="text-caption uppercase tracking-wide text-muted">Net realization</p>
+          <MeasureValue measure={winner.net} showCalculation />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function AssumptionPanel({
+  inputs,
+  commodityOptions,
+  originOptions,
+  varietyOptions,
+}: {
+  inputs: FarmerInputs;
+  commodityOptions: string[];
+  originOptions: string[];
+  varietyOptions: string[];
+}) {
+  return (
+    <section aria-labelledby="assumptions-heading" className="mt-10">
+      <SectionHeading hint="Change anything and recalculate. The comparison is recomputed from scratch each time; nothing is cached from the previous result.">
+        <span id="assumptions-heading">Change assumptions</span>
+      </SectionHeading>
+
+      <form method="get" action="/decision" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label htmlFor="commodity" className="field-label">
+            Commodity
+          </label>
+          <select id="commodity" name="commodity" defaultValue={inputs.commodity} className="field">
+            {commodityOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="qty" className="field-label">
+            Quantity (quintal)
+          </label>
+          <input
+            id="qty"
+            name="qty"
+            type="number"
+            min="0.1"
+            step="0.1"
+            defaultValue={String(inputs.quantityKg / 100)}
+            className="field"
+          />
+          <input type="hidden" name="unit" value="quintal" />
+        </div>
+        <div>
+          <label htmlFor="origin" className="field-label">
+            Origin district
+          </label>
+          <select id="origin" name="origin" defaultValue={inputs.originLabel} className="field">
+            {originOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="variety" className="field-label">
+            Variety
+          </label>
+          <select id="variety" name="variety" defaultValue={inputs.variety ?? ""} className="field">
+            <option value="">Any variety</option>
+            {varietyOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="rate" className="field-label">
+            Freight rate (₹ per km)
+          </label>
+          <input
+            id="rate"
+            name="rate"
+            type="number"
+            min="0"
+            step="0.5"
+            defaultValue={inputs.freightRatePerKm ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div>
+          <label htmlFor="fee" className="field-label">
+            Market fee (percent)
+          </label>
+          <input
+            id="fee"
+            name="fee"
+            type="number"
+            min="0"
+            step="0.01"
+            defaultValue={inputs.marketFeePercent ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div>
+          <label htmlFor="comm" className="field-label">
+            Commission (percent)
+          </label>
+          <input
+            id="comm"
+            name="comm"
+            type="number"
+            min="0"
+            step="0.01"
+            defaultValue={inputs.commissionPercent ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div>
+          <label htmlFor="handling" className="field-label">
+            Handling (₹ per quintal)
+          </label>
+          <input
+            id="handling"
+            name="handling"
+            type="number"
+            min="0"
+            step="1"
+            defaultValue={inputs.handlingPerQuintal ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div>
+          <label htmlFor="storage" className="field-label">
+            Storage total (₹)
+          </label>
+          <input
+            id="storage"
+            name="storage"
+            type="number"
+            min="0"
+            step="1"
+            defaultValue={inputs.storageTotal ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div className="flex items-end">
+          <button type="submit" className="btn-primary w-full sm:w-auto">
+            Recalculate
+          </button>
+        </div>
+      </form>
+
+      <p className="mt-3 max-w-prose text-caption text-muted">
+        Blank means unavailable, not zero. Leaving freight blank removes transport from
+        the comparison and says so, because a transport cost is never assumed.
+      </p>
+    </section>
+  );
+}
+
+export function ExcludedMarkets({ excluded }: { excluded: MarketComparison[] }) {
+  if (excluded.length === 0) return null;
+  return (
+    <section aria-labelledby="excluded-heading" className="mt-10">
+      <SectionHeading hint="These markets have a verified observation but could not be compared. They are shown rather than hidden.">
+        <span id="excluded-heading">Not compared</span>
+      </SectionHeading>
+      <ul className="space-y-3">
+        {excluded.map((row) => (
+          <li key={row.observation.id} className="rounded-lg border border-hairline px-4 py-3">
+            <p className="text-label-md text-ink">
+              {row.market}
+              <span className="ml-2 text-body-md font-normal text-muted">
+                {formatInr(row.observation.modalPrice)} per quintal observed
+              </span>
+            </p>
+            <p className="mt-1 text-body-md text-body">{row.eligibilityReason}</p>
+            <SourceLine measure={row.pricePerQuintal} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
