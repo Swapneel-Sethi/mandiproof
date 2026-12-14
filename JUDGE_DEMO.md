@@ -33,8 +33,9 @@ Say why: the decision engine does not depend on the model.
 ## 3. The winner (20 seconds)
 
 The green block is the recommendation. Read four figures out loud: net realization, gross
-sale value, total cost, and net per quintal. Then the line underneath: beats the second
-market by a specific amount on the same quantity and the same assumptions.
+sale value, known seller borne cost, and net per quintal. Then the line underneath: beats
+the second market by a specific amount on the same quantity and the same seller-borne cost
+assumptions.
 
 Add the freight rate if it is not already set. Use a round number such as 18 rupees per
 kilometre and press recalculate. Note whether the winner changes. That is the point: the

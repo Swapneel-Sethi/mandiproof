@@ -47,8 +47,8 @@ because a cached figure with a fresh retrieval time is not a fresh observation.
 | Constructor | Data class | Used for |
 | --- | --- | --- |
 | `observed(...)` | Observed | government modal price, geocoded coordinates |
-| `derived(...)` | Derived | gross, distance, transport, total cost, net, rank difference |
-| `userProvided(...)` | User provided | quantity, freight rate, charges |
+| `derived(...)` | Derived | gross, distance, transport, hamali, weighing, storage, known seller borne total, net after known seller costs, net realization, net per kg, net per quintal, rank difference |
+| `userProvided(...)` | User provided | quantity, freight rate, hamali rate, weighing rate, storage total |
 | `unavailable(...)` | Unavailable | anything with no trustworthy source |
 
 Every constructor stamps the class and the unit. There is no way to build a `Measure`
@@ -68,12 +68,14 @@ net realization  ₹752,930            DERIVED   confidence high
 │       ├── record      source record id in the government payload
 │       ├── observed    2026-12-14
 │       └── retrieved   2026-12-14T...
-└── inputs[1] total cost ₹7,070            DERIVED   confidence high
-    └── inputs[0] transport ₹7,070        DERIVED
-        ├── inputs[0] road distance 392.8 km   DERIVED
-        │   ├── source  OpenStreetMap road network via OSRM
-        │   └── calc    driving route Nashik to APMC Vita
-        └── inputs[1] freight rate ₹18 / km    USER_PROVIDED
+├── inputs[1] known seller borne total ₹3,680   DERIVED   confidence high
+│   ├── inputs[0] transport ₹3,650            DERIVED
+│   │   ├── inputs[0] road distance 392.8 km   DERIVED
+│   │   │   ├── source  OpenStreetMap road network via OSRM
+│   │   │   └── calc    driving route Nashik to APMC Vita
+│   │   └── inputs[1] freight rate ₹18 / km    USER_PROVIDED
+│   ├── inputs[1] hamali ₹20                  DERIVED
+│   └── inputs[2] weighing ₹10                DERIVED
 ```
 
 Read bottom to top, a judge reaches the exact government record that produced the
@@ -99,15 +101,18 @@ as zero.
 
 ## Partial results
 
-When a cost component is unavailable, `totalCost` is still produced but marked
-`confidence: low` and its calculation string names the excluded components. The interface
-shows a "Partial" label next to the figure and lists what was excluded. A judge can see
+When a cost component is unavailable, `known_seller_borne_total` is `null` until at
+least one seller-borne cost is established, and `net_after_known_seller_costs` carries
+`confidence: low` with its calculation string naming the missing components. The
+interface shows a "Partial" label next to the figure and lists what was excluded. `net_realization`
+is `null` until every applicable seller-borne cost is established, so a judge can see
 immediately that a total is incomplete rather than being told the number is exact.
 
 ## Reproducing a recommendation
 
 The audit graph is exported as JSON by `/api/decide`. A reviewer can take the winner's
-`pricePerQuintal.value`, multiply by `quantityKg / 100`, subtract every component with a
-non null value, and compare with `net.value`. That is the whole engine. The contribution
-breakdown for the runner up sums exactly to the difference in net realization, which is
-asserted in the test suite rather than claimed here.
+`pricePerQuintal.value`, multiply by `quantityKg / 100`, subtract every seller-borne
+component with a non-null value, and compare with `netRealization.value` (present only
+when complete). That is the whole engine. The contribution breakdown for the runner up
+sums exactly to the difference in net realization, which is asserted in the test suite
+rather than claimed here.

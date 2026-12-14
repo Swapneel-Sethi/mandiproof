@@ -4,7 +4,7 @@
 npm test
 ```
 
-Vitest, one suite, 27 tests, all passing at the time of writing.
+Vitest, one suite, 41 tests, all passing at the time of writing.
 
 ## Fixtures are real
 
@@ -31,21 +31,23 @@ is stated in the test as the input it is.
 | Unavailable is not zero | no component with a null value formats as a rupee figure |
 | Transport arithmetic | `distance x rate`, classed Derived |
 | Gross arithmetic | `observed modal price x quantity in quintals`, classed Derived |
-| Percentage charges | market fee and commission applied to gross |
-| Net arithmetic | total cost equals the sum of components, net equals gross minus total, per kg and per quintal match |
-| Ranking | strictly descending by net, winner has rank 1 |
+| Percentage charges | market fee and commission applied to gross (buyer borne, not deducted) |
+| Net arithmetic | `net_realization = gross - known_seller_borne_total` when complete; partial markets show `net_after_known_seller_costs` and are not ranked |
+| Ranking | strictly descending by `net_realization` over complete markets only, winner has rank 1; partial markets are not ranked |
 | Determinism | two runs produce the identical order |
 | Winner is not fixed | changing the freight rate changes the order |
-| Difference from winner | zero at rank 1, negative everywhere else |
-| Explanation integrity | the contributions sum exactly to the difference in net realization |
-| Explanation coverage | a price contribution plus one per cost component |
-| Provenance graph | net points at gross and total cost, total cost points at every component |
+| Difference from winner | zero at rank 1, negative everywhere else; absent cross-variety |
+| Explanation integrity | seller-borne contributions sum exactly to the difference in net realization |
+| Explanation coverage | a price contribution plus one per seller-borne cost component |
+| Provenance graph | `net_realization` points at gross and `known_seller_borne_total`; total points at every seller-borne component |
 | Source attribution | every price carries the government organisation, observation date, record identifier and URL |
-| Route failure | a market with no route is excluded when a rate is set, and its reason says so |
+| Route failure | a market with no route is partial when a rate is set, and its reason says so |
 | Route failure without a rate | price comparison still includes the market |
 | Empty data | an unknown commodity yields no winner, no ranking and no explanation, without throwing |
 | Sparse data | a commodity with a single market yields a winner and no runner up |
 | Cost spectrum | null range when a component is absent everywhere, real min, max and spread when present |
+| Cross-variety | no variety selected yields `comparisonStatus: CROSS_VARIETY`, `winner: null`, empty `definitiveRanked`, variety groups visible |
+| Buyer charges | market fee and commission are `BUYER` borne and never reduce farmer net |
 | AI degradation | with no Adaption key the interpreter returns a clean failure rather than throwing |
 
 ## What is deliberately not covered
@@ -67,9 +69,7 @@ npm start
 curl "http://localhost:3000/api/decide?commodity=Onion&qty=200&unit=quintal&origin=Nashik&rate=18"
 ```
 
-Check the response by hand: gross equals price times 200, transport equals distance times
-18, net equals gross minus total cost, and the contributions sum to the gap between the
-winner and the runner up.
+Check the response by hand: gross equals price times 200 quintal; transport equals distance times 18; hamali and weighing apply per quintal; market fee and commission are buyer borne and not deducted; `net_realization` equals gross minus `known_seller_borne_total` only when complete; cross-variety (no `variety`) returns `winner: null` and empty `definitiveRanked`.
 
 To confirm no synthetic data:
 

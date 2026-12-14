@@ -98,13 +98,16 @@ export default function MethodPage() {
           <p>quantity_quintal = quantity_kg / 100</p>
           <p>gross = modal_price_per_quintal x quantity_quintal</p>
           <p>transport = road_distance_km x freight_rate_per_km</p>
-          <p>market_fee = gross x market_fee_percent / 100</p>
-          <p>commission = gross x commission_percent / 100</p>
-          <p>handling = handling_per_quintal x quantity_quintal</p>
-          <p>total_cost = sum of every component that could be established</p>
-          <p>net = gross - total_cost</p>
-          <p>net_per_kg = net / quantity_kg</p>
-          <p>net_per_quintal = net / quantity_quintal</p>
+          <p>hamali = hamali_per_quintal x quantity_quintal</p>
+          <p>weighing = weighing_per_quintal x quantity_quintal</p>
+          <p>storage = storage_total (only when the farmer elects storage)</p>
+          <p>market_fee = gross x market_fee_percent / 100   (buyer borne, not deducted)</p>
+          <p>commission = gross x commission_percent / 100   (buyer borne, not deducted)</p>
+          <p>known_seller_borne_total = sum of established seller-borne costs</p>
+          <p>net_after_known = gross - known_seller_borne_total   (provisional)</p>
+          <p>net_realization = net_after_known   (only when complete)</p>
+          <p>net_per_kg = net_realization / quantity_kg</p>
+          <p>net_per_quintal = net_realization / quantity_quintal</p>
         </div>
         <p className="mt-3 max-w-prose text-body-md text-body">
           Rupee amounts are rounded to the nearest rupee after each step. Net per

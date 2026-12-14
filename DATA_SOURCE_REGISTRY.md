@@ -87,7 +87,32 @@ release. None of these are estimated anywhere in the product.
 
 ---
 
-## 4. Adaption Labs chat completions
+## 4. Maharashtra Directorate of Marketing — hamali / tolai / measurement FAQ
+
+| Field | Value |
+| --- | --- |
+| Name | Directorate of Marketing, Government of Maharashtra — market committee bylaws / hamali and measurement (tolai) charges FAQ |
+| Organisation | Government of Maharashtra, Directorate of Marketing |
+| Purpose | Establishes that farmers pay hamali and measurement/tolai charges according to the concerned market committee's bylaws; buyers/traders pay market fee, adt, market fee related charges and supervision fee; farmers cannot be charged adt |
+| URL | https://agmarknet.gov.in/ (Directorate of Marketing, Maharashtra) — FAQ page |
+| Licence | Government of Maharashtra |
+| Access method | HTTPS HTML page, read-only |
+| Fields used | hamali, measurement/tolai charge responsibility; market fee responsibility; adt responsibility; buyer responsibility |
+| Refresh frequency | Not applicable — policy FAQ, not a data feed |
+| Data classification | POLICY LIMIT / STATUTORY RULE (not OBSERVED transaction data) |
+| Reliability notes | States that hamali and measurement rates are fixed by each market committee's bylaws. Does NOT provide a Maharashtra-wide fixed rate. No per-market rate is integrated from this source until a market committee bylaw document is verified. |
+| Failure fallback | Hamali/weighing remain `UNAVAILABLE` (farmer-entered or missing), never assumed. |
+| Last verified | Referenced from the Directorate FAQ; circular `हमाल तोलाईचे दर ठरविणेबाबत` (31 March 2022) not yet verified as integrated |
+
+### What this source does not establish
+
+A Maharashtra-wide hamali or tolai rate. Rates are market committee-specific. Until a
+market committee bylaw or tariff document is verified and integrated, hamali and
+measurement stay `UNAVAILABLE` unless the farmer enters them.
+
+---
+
+## 5. Adaption Labs chat completions
 
 | Field | Value |
 | --- | --- |

@@ -13,8 +13,8 @@ Built for the Adaptics Open Innovation Hackathon 2026.
 
 A farmer with 200 quintals of onion sees one number per market on every portal: the
 modal price. That number is not the amount the farmer receives. Two markets with the
-same modal price can pay very differently once freight, market fee, commission and
-handling are subtracted, and the market with the highest printed price is often not the
+same modal price can pay very differently once freight, hamali and weighing are
+subtracted, and the market with the highest printed price is often not the
 one that pays the most.
 
 MandiProof computes the amount the farmer actually keeps, for every market that
@@ -28,9 +28,11 @@ have.
 2. Retrieves the government observation for that commodity in Maharashtra.
 3. Computes driving distance from the origin to every candidate market on the
    OpenStreetMap road network, in one routing request.
-4. Computes gross value, each cost component, total cost and net realization for every
-   market with the same formula.
-5. Ranks all markets by net realization. Ties break on shorter distance, then name.
+4. Computes gross value, seller-borne cost components (transport, hamali, weighing,
+   storage) and buyer-borne charges (market fee, commission) for every market with the
+   same formula. Buyer-borne charges are shown but never deducted from net realization.
+5. Ranks complete markets by net realization. Ties break on shorter distance, then name.
+   Cross-variety: no winner is declared across varieties.
 6. Decomposes the gap between the winner and the runner up into a price contribution
    and a cost contribution per component, and the parts sum to the whole.
 7. Lets the farmer change quantity, origin, freight rate and charges and recompute.
@@ -100,9 +102,10 @@ identifier, observation date, retrieval time, original value, unit, transformati
 calculation, confidence and the ids of the inputs it was computed from.
 
 That produces a traceable graph. For the winning market, net realization points at
-gross value and total cost, total cost points at every component, transport points at
-the route and the farmer rate, and the modal price points at a specific government
-record. See `PROVENANCE_ARCHITECTURE.md`.
+gross value and known seller borne total, which points at every seller-borne
+component; transport points at the route and the farmer rate, and the modal price
+points at a specific government record. Buyer-borne charges (market fee, commission)
+point at gross but are not inputs to net realization. See `PROVENANCE_ARCHITECTURE.md`.
 
 ## Deterministic calculations
 
@@ -111,16 +114,21 @@ missing data behaviour. In short:
 
 ```
 gross        = modal_price_per_quintal x (quantity_kg / 100)
-transport    = road_distance_km x freight_rate_per_km
-market_fee   = gross x market_fee_percent / 100
-commission   = gross x commission_percent / 100
-handling     = handling_per_quintal x (quantity_kg / 100)
-total_cost   = sum of the components that could be established
-net          = gross - total_cost
+transport    = road_distance_km x freight_rate_per_km           (FARMER borne)
+hamali       = hamali_per_quintal x (quantity_kg / 100)         (FARMER borne)
+weighing     = weighing_per_quintal x (quantity_kg / 100)       (FARMER borne)
+storage      = storage_total                                    (FARMER borne, only when elected)
+market_fee   = gross x market_fee_percent / 100                 (BUYER borne, NOT deducted)
+commission   = gross x commission_percent / 100                 (BUYER borne, NOT deducted)
+known_seller_borne_total = transport + hamali + weighing + storage (established only)
+net_after_known   = gross - known_seller_borne_total            (provisional)
+net_realization   = net_after_known                              (only when complete)
 ```
 
-A component with no verified source is excluded from the total and named in the
-interface. The total is then labelled partial, and the caveat says so.
+A component with no verified source is excluded from `known_seller_borne_total` and
+named in the interface as missing. `net_realization` is `null` until every applicable
+seller-borne cost is established; before that the result is `net_after_known` and the
+interface labels it partial.
 
 ## How estimates are handled
 

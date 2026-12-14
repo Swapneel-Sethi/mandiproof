@@ -11,16 +11,42 @@ converted to per kilogram for calculation, only for display of net per kilogram.
 
 ---
 
+## Payer discipline (core rule)
+
+Every cost component carries a `payer`:
+
+- `FARMER` — economically borne by the farmer; deducted from gross sale value to
+  produce farmer net realization.
+- `BUYER` — economically borne by the buyer/trader; shown for transaction
+  transparency but NEVER deducted from farmer net realization.
+- `CONDITIONAL` — responsibility depends on transaction type, market or rule;
+  not deducted until resolved.
+- `UNKNOWN` — responsibility not established; not deducted.
+
+Under the Maharashtra APMC framework, market fee and commission/ADT are buyer borne.
+They are never farmer deductions unless a verified source proves otherwise for a
+specific scenario.
+
+Availability states, distinct from each other:
+
+- `KNOWN` — a verified or farmer-entered value exists.
+- `MISSING` — no defensible value exists. Never rendered as `0`.
+- `NOT_APPLICABLE` — the component does not apply to this scenario (e.g. storage
+  for an immediate sale). Not the same as missing or zero.
+
+---
+
 ## 1. Quantity
 
 ```
 quantity_quintal = quantity_kg / 100
 ```
 
-- Inputs: `quantity_kg`, user provided, positive.
+- Inputs: `quantity_kg` (User provided), positive; `unit` (kg/quintal/tonne,
+  normalized case-insensitively, whitespace trimmed, missing defaults to kg).
 - Unit: kilograms to quintals.
-- Missing: the decision page refuses to compute and asks for a quantity. A zero or
-  negative quantity is rejected at the parameter parser.
+- Missing: the page refuses to compute and asks for a quantity. Zero or negative is
+  rejected at the parameter parser.
 - Rounding: none. Kept at full precision, displayed to two decimals.
 
 ---
@@ -41,204 +67,243 @@ gross = modal_price_per_quintal x quantity_quintal
 
 ---
 
-## 3. Transport
+## 3. Seller-borne costs
+
+These are deducted from gross. Each is `FARMER` borne.
+
+### Transport
 
 ```
 transport = road_distance_km x freight_rate_per_km
 ```
 
-- Inputs: `road_distance_km` (Derived, OSRM), `freight_rate_per_km` (User provided).
+- Inputs: `road_distance_km` (Derived, OSRM driving), `freight_rate_per_km`
+  (User provided), or `quoted_freight_total` (User provided lump sum).
 - Unit: rupees.
-- Source requirement: distance must come from a road router over OpenStreetMap. A
-  straight line distance is not accepted.
-- Fallback ladder, in order:
-  1. farmer supplied per kilometre rate, used here
-  2. a verified provider quote, not integrated
-  3. a published benchmark, not integrated
-  4. a documented derived estimate, not integrated
-  5. unavailable
-- Missing: if no rate is entered, or no route exists, transport is `UNAVAILABLE`. It is
-  never zero and never a default.
+- Source requirement: distance from a road router over OpenStreetMap. A straight line
+  distance is not accepted.
+- Precedence: a farmer-supplied quoted total is used directly for that market only and
+  outranks the per-km rate; otherwise per-km rate × distance.
+- Missing: if no rate/quote is entered, or no route exists, transport is `UNAVAILABLE`.
+  It is never zero and never a default.
+- Rounding: nearest rupee.
+- A lump sum freight quote applies to that exact route only; it is never propagated
+  to other markets.
+
+### Hamali / handling / loading
+
+```
+hamali = hamali_per_quintal x quantity_quintal
+```
+
+- Inputs: `hamali_per_quintal` (User provided), `quantity_quintal`.
+- Unit: rupees.
+- Maharashtra APMC practice: hamali/handling/loading is farmer borne.
+- Missing: `UNAVAILABLE`. Never zero.
 - Rounding: nearest rupee.
 
-A lump sum freight quote is deliberately not supported. A single lump sum is specific to
-one route, and applying it to every market would fabricate costs for the other routes.
+### Weighing / measurement
+
+```
+weighing = weighing_per_quintal x quantity_quintal
+```
+
+- Inputs: `weighing_per_quintal` (User provided), `quantity_quintal`.
+- Unit: rupees.
+- Maharashtra APMC practice: weighing/measurement is farmer borne.
+- Missing: `UNAVAILABLE`. Never zero.
+- Rounding: nearest rupee.
+
+### Storage
+
+Storage is scenario dependent. It applies only when the farmer elects to store.
+
+```
+storage = storage_total   (only when storage elected)
+```
+
+- Inputs: `storage_total` (User provided), `storage_days`.
+- Unit: rupees.
+- Immediate sale (no storage elected): `NOT_APPLICABLE`, not `UNAVAILABLE`, not `0`.
+  Not deducted.
+- Storage elected: farmer-supplied total, `FARMER` borne, deducted.
+- Missing: no verified facility/tariff is integrated, so without farmer input there is
+  no value.
+
+`known_seller_borne_total = sum of every established seller-borne cost`
+
+- If no seller-borne cost is established at all, this is `null`, never `0`.
+- Rounding: nearest rupee.
+
+`net_after_known_seller_costs = gross - known_seller_borne_total`
+
+- Provisional. Labelled "net after known seller costs", never "net realization" unless
+  `calculationStatus === COMPLETE`.
 
 ---
 
-## 4. Market fee
+## 4. Buyer-borne charges (shown, never deducted)
+
+### Market fee
 
 ```
 market_fee = gross x market_fee_percent / 100
 ```
 
-- Inputs: `gross` (Derived), `market_fee_percent` (User provided).
-- Unit: rupees.
-- Source requirement: no verified per APMC schedule is integrated, so this is only ever a
-  farmer supplied rate. It is labelled User provided.
+- Inputs: `gross` (Derived), `market_fee_percent` (User provided or policy limit).
+- Payer: `BUYER` under the Maharashtra APMC framework.
+- Never deducted from farmer net realization.
+- A statutory maximum is labelled `POLICY LIMIT`, not `OBSERVED` actual cost.
 - Missing: `UNAVAILABLE`.
-- Rounding: nearest rupee.
 
----
-
-## 5. Commission
+### Commission / ADT
 
 ```
 commission = gross x commission_percent / 100
 ```
 
-Identical rules to market fee.
-
----
-
-## 6. Handling and loading
-
-```
-handling = handling_per_quintal x quantity_quintal
-```
-
-- Inputs: `handling_per_quintal` (User provided), `quantity_quintal`.
-- Unit: rupees.
-- Missing: `UNAVAILABLE`.
-- Rounding: nearest rupee.
-
----
-
-## 7. Storage
-
-```
-storage = storage_total
-```
-
-- Inputs: `storage_total` (User provided), a total for the lot.
-- Unit: rupees.
-- Source requirement: no verified facility or tariff is integrated, so this can only be a
-  farmer supplied amount.
+- Inputs: `gross` (Derived), `commission_percent` (User provided or policy limit).
+- Payer: `BUYER`. Cannot be collected from the farmer under Maharashtra APMC rules.
+- Never deducted from farmer net realization.
+- A statutory maximum is labelled `POLICY LIMIT`, not `OBSERVED` actual cost.
 - Missing: `UNAVAILABLE`.
 
 ---
 
-## 8. Total cost
+## 5. Farmer net realization (complete only)
 
 ```
-total_cost = sum(component for component in components if component.value is not null)
+net_realization = gross - known_seller_borne_total
 ```
 
-- Inputs: every cost component.
-- Unit: rupees.
+- Exists only when `calculationStatus === COMPLETE`, i.e. every applicable seller-borne
+  cost is established.
+- `calculationStatus`:
+  - `COMPLETE` — gross established and every applicable seller-borne cost established.
+  - `PARTIAL` — gross established but at least one applicable seller-borne cost missing.
+    Net realization is `null`; `net_after_known_seller_costs` is shown instead.
+  - `INSUFFICIENT_DATA` — no gross (no observation).
 - Rounding: nearest rupee.
-- Missing: unavailable components are excluded from the sum and named. The resulting total
-  is marked `confidence: low` and the interface labels it partial. The number of excluded
-  components is reported next to it.
-- Consequence: when transport is excluded the total understates the real cost, and the
-  caveat says so in plain language.
 
 ---
 
-## 9. Net realization
+## 6. Net per kilogram and per quintal
 
 ```
-net = gross - total_cost
-```
-
-- Inputs: `gross`, `total_cost`.
-- Unit: rupees.
-- Rounding: nearest rupee.
-- Missing: inherits the partial status of `total_cost`.
-- Provenance: the measure records both input ids, so the graph resolves from net to gross
-  and to every component.
-
----
-
-## 10. Net per kilogram and per quintal
-
-```
-net_per_kg      = net / quantity_kg
-net_per_quintal = net / quantity_quintal
+net_per_kg      = net_realization / quantity_kg
+net_per_quintal = net_realization / quantity_quintal
 ```
 
 - Unit: rupees per kilogram, rupees per quintal.
 - Rounding: two decimals.
-- Division by zero: prevented upstream, quantity must be positive.
+- Only defined when `net_realization` is not null; otherwise `UNAVAILABLE`.
 
 ---
 
-## 11. Ranking
+## 7. Variety comparability
+
+Prices for different varieties of the same commodity are not interchangeable
+(e.g. Red onion vs Local onion are quality differences, not market advantage).
+
+- If the farmer supplies a variety: compare only matching observations.
+- If no variety is supplied and eligible observations span multiple varieties:
+  `comparisonStatus = CROSS_VARIETY`. No definitive winner is declared.
+  Markets are grouped by variety in `varietyGroups`; each group may independently
+  produce a definitive winner if all its markets are complete.
+- If one variety: normal single-variety ranking.
+
+---
+
+## 8. Ranking
 
 ```
-sort markets by net descending
+rank by net_realization descending (COMPLETE markets only)
   tie break: road distance ascending
   tie break: market name ascending
 ```
 
-- Inputs: `net` for every eligible market.
-- No weight, no multiplier, no adjustment, no override. Data freshness and completeness do
-  not modify the order; they are surfaced as caveats instead.
-- Deterministic: the same snapshot, routes and inputs produce the same order every time.
-  Asserted in `tests/engine.test.ts`.
-- Missing: a market is excluded from ranking only when a freight rate was entered and no
-  route exists for it. It is then listed with the reason. A market missing a charge the
-  farmer did not enter stays in the ranking and is marked partial.
+- Inputs: `net_realization` for every complete, comparable market.
+- No weight, no multiplier, no adjustment, no override.
+- Deterministic: same snapshot, routes, inputs → same order.
+- Partial markets (`calculationStatus !== COMPLETE`) are NOT ranked and NOT winners.
+- They are provisionally ordered by `net_after_known_seller_costs` for direction only
+  and carry no rank or winner status.
+- `definitiveRanked` = complete markets in rank order.
+- `partialRanked` = partial markets, no rank.
+- When `comparisonStatus === CROSS_VARIETY`: `definitiveRanked = []`, `winner = null`.
+  A judge consuming the API must not mistake a global sort for a winner.
 
 ---
 
-## 12. Difference from the winner
+## 9. Difference from the winner
 
 ```
-difference = row.net - winner.net
+difference = row.net_realization - winner.net_realization
 ```
 
-- Unit: rupees.
+- Only computed between complete, comparable markets with a declared winner.
 - Zero for rank one. Negative for every other row.
 - Rounding: nearest rupee.
+- Cross-variety: no difference-from-winner at the top level.
 
 ---
 
-## 13. Winner explanation
+## 10. Winner explanation
 
-For the winner W and the runner up R:
+For winner W and runner-up R (both complete, same variety):
 
 ```
 price_contribution = (W.modal_price - R.modal_price) x quantity_quintal
-cost_contribution[c] = R.component[c] - W.component[c]     for each cost component c
+cost_contribution[c] = R.seller_borne[c] - W.seller_borne[c]
 ```
 
+- Summed over seller-borne components only (transport, hamali, weighing, storage).
+- Buyer-borne charges contribute nothing and are not listed as cost factors.
 - Unit: rupees.
 - Sign convention: positive means the factor favours the winner.
-- Invariant: `sum of contributions == W.net - R.net`. Asserted in the test suite. This is
-  what makes the explanation verifiable rather than narrative.
-- Missing: a component unavailable on either side contributes zero and is reported as not
-  comparable.
+- Invariant: `sum of contributions == W.net_realization - R.net_realization`.
+- Missing component on either side: contribution `0`, labelled "not comparable".
+- Cross-variety or incomplete: no winner explanation. "Definitive net advantage cannot
+  be established." Observed gross price advantage may be shown separately and is never
+  confused with net advantage.
 
 ---
 
-## 14. Cost spectrum
+## 11. Cost spectrum
 
-For each component and for total cost:
+For each seller-borne component (transport, hamali, weighing, storage):
 
 ```
-min, max = extremes across ranked markets where the value is not null
-spread   = max - min
+min, max = extremes across markets where the value is not null
+spread = max - min
 available_in_markets = count of markets with a non null value
 ```
 
 - Unit: rupees.
-- Missing: when no market has the component, `min`, `max` and `spread` are null and the
-  component is listed under "not available in any compared market". It is never given a
-  zero range.
+- Buyer-borne components are excluded — they are not farmer costs.
+- Missing: when no market has the component, `min`/`max`/`spread` are null and the
+  component is listed "not available in any compared market". Never a zero range.
 
 ---
 
-## 15. Rounding policy, stated once
+## 12. Rounding policy
 
-Money is rounded to the nearest rupee per value, not at the end of a chain, so the figures
-a farmer reads add up on screen. Per kilogram and per quintal values carry two decimals.
-Distances carry one decimal. Percentages carry two decimals.
+Money is rounded to the nearest rupee per value, not at the end of a chain, so the
+figures a farmer reads add up on screen. Per kilogram and per quintal values carry two
+decimals. Distances carry one decimal. Percentages carry two decimals.
 
 ---
 
-## 16. Unit display rules
+## 13. Unit display rules
 
 Every number is rendered with its unit by `formatMeasure`. There is no code path that
-renders a bare number. Unavailable renders as the word "Unavailable", never as `0`, `-`
-or a dash.
+renders a bare number. `UNAVAILABLE` renders as "Unavailable", never as `0`, `-` or a
+dash. `NOT_APPLICABLE` renders as "Not applicable".
+
+---
+
+## 14. Column labels
+
+- Complete market: "Total seller borne cost", "Farmer net realization".
+- Partial market: "Known seller costs", "Net after known seller costs".
+- Never "Total cost: ₹X" when unknown seller costs remain.
