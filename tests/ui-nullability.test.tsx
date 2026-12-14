@@ -14,6 +14,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import {
   ComparisonTable,
+  ComparisonGroups,
   WinnerCard,
   WinnerEvidence,
   ContributionTable,
@@ -349,5 +350,58 @@ describe("UI partial decision usefulness", () => {
     expect(html).toContain("Weighing / measurement");
     expect(html).toContain("Change assumptions");
     expect(html).not.toContain("No market could be ranked");
+  });
+});
+
+
+describe("UI variant group provisional state", () => {
+  it("shows a provisional best market inside a multi-variant group when costs are incomplete", () => {
+    const row = partialRow(null, measure(1729));
+    row.market = "APMC Pune";
+    row.gross = measure(11000);
+    row.netAfterKnownSellerCosts = measure(9289);
+    row.missingSellerCosts = ["Hamali / handling / loading", "Weighing / measurement"];
+    row.comparisonGroupKey = "apple|other|local";
+
+    const decision = decisionWithRows([row]);
+    decision.comparisonStatus = "CROSS_VARIETY";
+    decision.comparisonGroups = [
+      {
+        commodity: "Apple",
+        variety: "Other",
+        grade: "Local",
+        key: "apple|other|local",
+        markets: [row],
+        definitiveMarkets: [],
+        partialMarkets: [row],
+        winner: null,
+        completeCount: 0,
+        partialCount: 1,
+        conflictCount: 0,
+      },
+      {
+        commodity: "Apple",
+        variety: "Local",
+        grade: "Local",
+        key: "apple|local|local",
+        markets: [row],
+        definitiveMarkets: [],
+        partialMarkets: [row],
+        winner: null,
+        completeCount: 0,
+        partialCount: 1,
+        conflictCount: 0,
+      },
+    ] as any;
+
+    const html = renderToString(
+      <ComparisonGroups decision={decision} params={{ commodity: "Apple", qty: "47", unit: "quintal", origin: "Pune" }} />,
+    );
+
+    expect(html).toContain("Best available provisional");
+    expect(html).toContain("APMC Pune");
+    expect(html).toContain("₹9,289");
+    expect(html).toContain("Hamali / handling / loading");
+    expect(html).not.toContain("No definitive winner — seller costs incomplete");
   });
 });
