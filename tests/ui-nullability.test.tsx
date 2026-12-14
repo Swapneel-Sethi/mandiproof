@@ -284,3 +284,44 @@ describe("UI farmer transport input", () => {
     expect(html).toContain("evidence-backed freight benchmarks");
   });
 });
+
+
+describe("UI assumption form integration", () => {
+  it("keeps all recalculation fields inside the same form and preserves the current origin", () => {
+    const html = renderToString(
+      <AssumptionPanel
+        inputs={baseInputs({
+          commodity: "Potato",
+          quantityKg: 6700,
+          originLabel: "APMC Mumbai",
+          hamaliPerQuintal: null,
+          weighingPerQuintal: null,
+          storageTotal: null,
+          marketFeePercent: null,
+          commissionPercent: null,
+        })}
+        originValue="Mumbai"
+        commodityOptions={["Onion", "Potato"]}
+        originOptions={["Ahilyanagar", "Mumbai", "Nashik"]}
+        varietyOptions={["Local", "Other"]}
+      />,
+    );
+
+    const formStart = html.indexOf("<form");
+    const formEnd = html.indexOf("</form>");
+    expect(formStart).toBeGreaterThanOrEqual(0);
+    expect(formEnd).toBeGreaterThan(formStart);
+
+    for (const field of ['name="commodity"', 'name="qty"', 'name="origin"', 'name="variety"',
+      'name="hamali"', 'name="weighing"', 'name="storage"', 'name="fee"', 'name="comm"']) {
+      const position = html.indexOf(field);
+      expect(position).toBeGreaterThan(formStart);
+      expect(position).toBeLessThan(formEnd);
+    }
+
+    expect(html).toContain('value="Mumbai" selected');
+    expect(html).toContain("Recalculate");
+    expect(html).not.toContain("Freight rate");
+    expect(html).not.toContain("Leave blank to exclude transport");
+  });
+});
