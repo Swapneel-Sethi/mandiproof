@@ -112,9 +112,9 @@ export function WinnerCard({ decision }: { decision: Decision }) {
             Net realization
           </p>
           <p className="tnum text-display-md text-white">
-            {winner.netRealization?.value === null
+            {winner.netRealization?.value == null
               ? "Not determinable"
-              : formatInr(winner.netRealization!.value)}
+              : formatInr(winner.netRealization.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
             {winner.evidenceMode === "ESTIMATED"
@@ -144,9 +144,9 @@ export function WinnerCard({ decision }: { decision: Decision }) {
             Total seller-borne cost
           </p>
           <p className="tnum text-display-md text-white">
-            {winner.knownSellerBorneTotal?.value === null
+            {winner.knownSellerBorneTotal?.value == null
               ? "Unavailable"
-              : formatInr(winner.knownSellerBorneTotal!.value)}
+              : formatInr(winner.knownSellerBorneTotal.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
             {winner.calculationStatus === "COMPLETE"
@@ -171,14 +171,14 @@ export function WinnerCard({ decision }: { decision: Decision }) {
         </div>
       </div>
 
-      {decision.runnerUp && (
+      {decision.runnerUp && winner.netRealization?.value != null && decision.runnerUp.netRealization?.value != null && (
         <p className="mt-6 border-t border-white/20 pt-4 text-body-md text-white/85">
           Beats {decision.runnerUp.market} by{" "}
           <strong className="font-medium text-white">
             {formatInr(
               roundRupees(
-                (winner.netRealization?.value ?? 0) -
-                  (decision.runnerUp.netRealization?.value ?? 0),
+                winner.netRealization.value -
+                  decision.runnerUp.netRealization.value,
               ),
             )}
           </strong>{" "}
@@ -213,10 +213,10 @@ export function ContributionTable({
   runnerUp,
 }: {
   contributions: Contribution[];
-  winner: MarketComparison;
+  winner: MarketComparison | null;
   runnerUp: MarketComparison | null;
 }) {
-  if (!runnerUp) return null;
+  if (!winner || !runnerUp) return null;
   const total = contributions.reduce((sum, c) => sum + c.amount, 0);
 
   return (
@@ -407,9 +407,9 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                   {row.gross.value === null ? "Unavailable" : formatInr(row.gross.value)}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
-                  {row.knownSellerBorneTotal?.value === null
+                  {row.knownSellerBorneTotal?.value == null
                     ? "Not established"
-                    : formatInr(row.knownSellerBorneTotal!.value)}
+                    : formatInr(row.knownSellerBorneTotal.value)}
                   {row.calculationStatus !== "COMPLETE" && (
                     <span className="block text-micro text-muted">partial</span>
                   )}
@@ -421,9 +421,9 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                   )}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
-                  {row.netRealization?.value === null
+                  {row.netRealization?.value == null
                     ? "Unavailable"
-                    : formatInr(row.netRealization!.value)}
+                    : formatInr(row.netRealization.value)}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-body">
                   {row.differenceFromWinner.value === null
@@ -524,7 +524,9 @@ export function ComparisonGroups({
                   <p className="tnum text-body-md text-ink">
                     {winner.market}{" "}
                     <span className="tnum text-title-md text-ink">
-                      {formatInr(winner.netRealization?.value ?? 0)}
+                      {winner.netRealization?.value == null
+                        ? "Unavailable"
+                        : formatInr(winner.netRealization.value)}
                     </span>{" "}
                     net
                   </p>
@@ -699,7 +701,11 @@ export function WinnerEvidence({ winner }: { winner: MarketComparison }) {
           <p className="text-caption uppercase tracking-wide text-muted">
             Total seller-borne cost
           </p>
-          <MeasureValue measure={winner.knownSellerBorneTotal!} showCalculation />
+          {winner.knownSellerBorneTotal ? (
+            <MeasureValue measure={winner.knownSellerBorneTotal} showCalculation />
+          ) : (
+            <p className="text-muted">Not established</p>
+          )}
         </div>
         <div className="rounded-lg border border-hairline px-4 py-3">
           <p className="text-caption uppercase tracking-wide text-muted">

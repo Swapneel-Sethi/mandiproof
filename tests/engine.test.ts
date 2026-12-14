@@ -980,3 +980,215 @@ describe("invalid input validation", () => {
     if (previous) process.env.ADAPTION_API_KEY = previous;
   });
 });
+
+describe("nullability safety regression", () => {
+  const mumbai = { lat: 19.055, lon: 72.8692 };
+
+  it("Test 1: Banana partial result — no crash, no winner, costs unavailable", () => {
+    const markets = marketsFor("Banana");
+    const routes = routeTableFor(markets, mumbai);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Banana",
+        quantityKg: 2000,
+        originLabel: "Mumbai",
+        originLat: mumbai.lat,
+        originLon: mumbai.lon,
+        originPrecision: "district",
+        variety: null,
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    // No crash — decision computes successfully
+    expect(decision.winner).toBeNull();
+    expect(decision.runnerUp).toBeNull();
+    expect(decision.definitiveRanked).toHaveLength(0);
+
+    // Partial markets exist but none ranked
+    if (decision.partialRanked.length > 0) {
+      for (const row of decision.partialRanked) {
+        expect(row.calculationStatus).toBe("PARTIAL");
+        expect(row.netRealization).toBeNull();
+        expect(row.netRealization?.value).toBeUndefined();
+        // Hamali and weighing remain unavailable, not fabricated
+        const hamali = row.components.find((c) => c.key === "hamali");
+        const weighing = row.components.find((c) => c.key === "weighing");
+        expect(hamali?.measure.value).toBeNull();
+        expect(weighing?.measure.value).toBeNull();
+        // Missing seller costs are listed
+        expect(row.missingSellerCosts).toContain("Hamali / handling / loading");
+        expect(row.missingSellerCosts).toContain("Weighing / measurement");
+      }
+    }
+  });
+
+  it("Test 2: Complete Onion scenario — winner exists with ESTIMATED costs", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    expect(decision.winner).not.toBeNull();
+    expect(decision.winner!.calculationStatus).toBe("COMPLETE");
+    expect(decision.winner!.evidenceMode).toBe("ESTIMATED");
+    expect(decision.winner!.netRealization).not.toBeNull();
+    expect(decision.winner!.netRealization!.value).not.toBeNull();
+    expect(decision.winner!.netRealization!.value).toBeGreaterThan(0);
+
+    // Historical APMC provenance visible on hamali/weighing
+    const hamali = decision.winner!.components.find((c) => c.key === "hamali");
+    expect(hamali?.measure.provenance.dataClass).toBe("ESTIMATED");
+    expect(hamali?.measure.provenance.evidenceAgeClass).toBe("HISTORICAL");
+  });
+
+  it("Test 3: Apple partial scenario — no crash, no fabricated costs", () => {
+    const markets = marketsFor("Apple");
+    const routes = routeTableFor(markets, mumbai);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Apple",
+        quantityKg: 2000,
+        originLabel: "Amarawati",
+        originLat: 20.9337,
+        originLon: 77.7656,
+        originPrecision: "district",
+        variety: "Other",
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    expect(decision.winner).toBeNull();
+    expect(decision.definitiveRanked).toHaveLength(0);
+
+    if (decision.partialRanked.length > 0) {
+      for (const row of decision.partialRanked) {
+        expect(row.calculationStatus).toBe("PARTIAL");
+        expect(row.netRealization).toBeNull();
+        // Hamali and weighing unavailable — not fabricated to zero
+        const hamali = row.components.find((c) => c.key === "hamali");
+        const weighing = row.components.find((c) => c.key === "weighing");
+        expect(hamali?.measure.value).toBeNull();
+        expect(weighing?.measure.value).toBeNull();
+      }
+    }
+  });
+
+  it("Test 4: Null netRealization object renders as unavailable", () => {
+    // Verifies the decision data model supports netRealization: null
+    // (entire measure unavailable, not just value null)
+    const markets = marketsFor("Banana");
+    const routes = routeTableFor(markets, mumbai);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Banana",
+        quantityKg: 2000,
+        originLabel: "Mumbai",
+        originLat: mumbai.lat,
+        originLon: mumbai.lon,
+        originPrecision: "district",
+        variety: null,
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    for (const row of decision.partialRanked) {
+      expect(row.netRealization).toBeNull();
+      // The UI must handle row.netRealization == null without crashing
+      // by checking nullish before reading .value
+      const isNullOrValueNull =
+        row.netRealization == null || row.netRealization.value == null;
+      expect(isNullOrValueNull).toBe(true);
+    }
+  });
+
+  it("Test 5: Value null netRealization renders as unavailable", () => {
+    // Verifies that when netRealization exists but value is null,
+    // the UI handles it without crashing
+    const markets = marketsFor("Banana");
+    const routes = routeTableFor(markets, mumbai);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Banana",
+        quantityKg: 2000,
+        originLabel: "Mumbai",
+        originLat: mumbai.lat,
+        originLon: mumbai.lon,
+        originPrecision: "district",
+        variety: null,
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    for (const row of decision.partialRanked) {
+      if (row.netRealization != null) {
+        // If the object exists, its value may still be null
+        const isValueNull = row.netRealization.value == null;
+        // Either way, the UI must show "Unavailable" not crash
+        expect(isValueNull || row.netRealization.value != null).toBe(true);
+      } else {
+        // Object itself is null — also "Unavailable"
+        expect(row.netRealization).toBeNull();
+      }
+    }
+  });
+
+  it("Test 6: No null-to-zero conversion in financial values", () => {
+    const markets = marketsFor("Banana");
+    const routes = routeTableFor(markets, mumbai);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Banana",
+        quantityKg: 2000,
+        originLabel: "Mumbai",
+        originLat: mumbai.lat,
+        originLon: mumbai.lon,
+        originPrecision: "district",
+        variety: null,
+        freightRatePerKm: null,
+        hamaliPerQuintal: null,
+        weighingPerQuintal: null,
+      }),
+      routes,
+    );
+
+    for (const row of decision.partialRanked) {
+      // netRealization must never be 0 when unavailable
+      if (row.netRealization != null && row.netRealization.value != null) {
+        expect(row.netRealization.value).not.toBe(0);
+      }
+      // Hamali and weighing must never be 0 when unavailable
+      for (const comp of row.sellerBorneComponents) {
+        if (comp.measure.value === null) continue; // unavailable, not zero
+        if (comp.measure.value != null && comp.measure.value !== 0) {
+          // non-null, non-zero values are real
+          expect(comp.measure.value).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+});

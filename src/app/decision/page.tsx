@@ -240,7 +240,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
 
       <ContributionTable
         contributions={decision.contributions}
-        winner={decision.winner!}
+        winner={decision.winner}
         runnerUp={decision.runnerUp}
       />
 
