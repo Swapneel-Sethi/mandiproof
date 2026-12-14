@@ -131,6 +131,27 @@ measurement stay `UNAVAILABLE` unless the farmer enters them.
 | Failure fallback | The structured form still produces a full comparison. The deterministic engine has no dependency on the model. |
 | Last verified | 2026-12-14, `GET /models` returned 200 with ten models |
 
+| Last verified | 2026-12-14, `GET /models` returned 200 with ten models |
+
+---
+
+## 6. Maharashtra State Agricultural Marketing Board (MSAMB) — daily APMC prices
+
+| Field | Value |
+| --- | --- |
+| Name | Maharashtra State Agricultural Marketing Board (MSAMB) — daily APMC market prices |
+| Organisation | Maharashtra State Agricultural Marketing Board |
+| Purpose | Daily commodity arrivals and prices at APMC markets across Maharashtra; commodity, market committee, variety/grade, quantity, arrivals, minimum price, maximum price, general price |
+| URL | https://msamb.com/ |
+| Licence | Government of Maharashtra |
+| Access method | HTTPS web page; daily price listings published on the MSAMB website |
+| Fields used | commodity, market committee, variety/grade, quantity, arrivals, minimum price, maximum price, general price |
+| Refresh frequency | Daily, as published by APMCs |
+| Data classification | OBSERVED |
+| Reliability notes | Official MSAMB daily price bulletin. Can be used as a corroboration source for Government OGD / AGMARKNET observations when market, commodity, variety/grade, date, and unit match exactly. Price semantics may differ from OGD "modal price" — MSAMB "general price" may not equal OGD "modal price"; treat as SOURCE_SEMANTIC_DIFFERENCE unless verified equivalent. |
+| Failure fallback | Not integrated as a production source; OGD remains the sole price source until corroboration is implemented. |
+| Last verified | 2026-12-14, website accessible and publishing daily prices |
+
 ---
 
 ## Sources deliberately not integrated

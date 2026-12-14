@@ -208,10 +208,18 @@ Prices for different varieties of the same commodity are not interchangeable
 - If the farmer supplies a variety: compare only matching observations.
 - If no variety is supplied and eligible observations span multiple varieties:
   `comparisonStatus = CROSS_VARIETY`. No definitive winner is declared.
-  Markets are grouped by variety in `varietyGroups`; each group may independently
-  produce a definitive winner if all its markets are complete.
+  Markets are grouped by commodity|variety|grade in `comparisonGroups`;
+  each group may independently produce a definitive winner if all its markets
+  are complete.
 - If one variety: normal single-variety ranking.
 
+Each market carries a `comparisonGroupKey` of the form
+`commodity|variety|grade`. Markets in different groups are different quality
+identities and must never be ranked against each other.
+
+If one variety but multiple grades exist:
+`comparisonStatus = CROSS_GRADE`. No definitive winner is declared across grades.
+Markets are grouped by commodity|variety|grade in `comparisonGroups`.
 ---
 
 ## 8. Ranking
