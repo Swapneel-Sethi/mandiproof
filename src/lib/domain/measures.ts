@@ -38,7 +38,7 @@ export function unitToKg(value: number, unit: QuantityUnit): number {
     case "quintal":
       return quintalToKg(value);
     case "tonne":
-      return kgToTonne(value) * 1000;
+      return value * KG_PER_QUINTAL * QUINTALS_PER_TONNE;
   }
 }
 
