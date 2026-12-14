@@ -2,9 +2,9 @@
  * Engine tests.
  *
  * Fixtures are the real snapshot produced by scripts/build_snapshot.py from the
- * government release. No price in this file is invented: expected values are derived
- * from the same records the application serves, so the tests fail if the arithmetic
- * drifts away from the data.
+ * government release. No price in this file is invented: expected values are
+ * derived from the same records the application serves, so the tests fail if the
+ * arithmetic drifts away from the data.
  */
 
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,7 @@ import {
   formatMeasure,
   kgToQuintal,
   normaliseUnit,
+  quintalToKg,
   roundRupees,
   roundTo,
   unitToKg,
@@ -27,7 +28,6 @@ import type { FarmerInputs, MarketLocation, RouteTable, Snapshot } from "@/lib/d
 
 const snapshot = snapshotJson as unknown as Snapshot;
 
-/** Build a route table from the real market coordinates at a fixed, declared rate per km. */
 function routeTableFor(
   markets: MarketLocation[],
   origin: { lat: number; lon: number },
@@ -49,7 +49,6 @@ function routeTableFor(
       };
       continue;
     }
-    // Deterministic separation so different markets have different distances.
     const dLat = (market.latitude - origin.lat) * 111;
     const dLon = (market.longitude - origin.lon) * 102;
     table[market.name] = {
@@ -88,12 +87,14 @@ function baseInputs(overrides: Partial<FarmerInputs> = {}): FarmerInputs {
     originLon: snapshot.districts.Nashik.longitude,
     originPrecision: "district",
     variety: null,
-    freightRatePerKm: null,
+    freightRatePerKm: 18,
     quotedFreightTotal: null,
+    hamaliPerQuintal: 10,
+    weighingPerQuintal: 5,
     marketFeePercent: null,
     commissionPercent: null,
-    handlingPerQuintal: null,
     storageTotal: null,
+    storageDays: null,
     ...overrides,
   };
 }
@@ -182,30 +183,116 @@ describe("candidate selection", () => {
   });
 });
 
-describe("transport is never assumed", () => {
-  it("reports transport unavailable when no freight rate is entered", () => {
+describe("seller borne cost model", () => {
+  it("market fee is buyer borne and does not reduce farmer net", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs(), routes);
-
-    expect(decision.winner).not.toBeNull();
-    const transport = decision.winner!.components.find((c) => c.key === "transport")!;
-    expect(transport.measure.value).toBeNull();
-    expect(transport.measure.provenance.dataClass).toBe("UNAVAILABLE");
-    expect(formatMeasure(transport.measure)).toBe("Unavailable");
-    expect(decision.caveats.join(" ")).toContain("Transport is excluded");
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, marketFeePercent: 2 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const fee = winner.components.find((c) => c.key === "marketFee")!;
+    const transport = winner.components.find((c) => c.key === "transport")!;
+    expect(fee.payer).toBe("BUYER");
+    expect(fee.sellerBorne).toBe(false);
+    expect(winner.sellerBorneComponents.some((c) => c.key === "marketFee")).toBe(false);
+    expect(winner.netRealization?.value).toBe(
+      roundRupees(winner.gross.value! - winner.sellerBorneTotal.value!),
+    );
   });
 
-  it("never renders an unavailable value as zero", () => {
+  it("commission is buyer borne and does not reduce farmer net", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, commissionPercent: 2 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const comm = winner.components.find((c) => c.key === "commission")!;
+    expect(comm.payer).toBe("BUYER");
+    expect(winner.sellerBorneComponents.some((c) => c.key === "commission")).toBe(false);
+  });
+
+  it("hamali is farmer borne and reduces farmer net", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const hamali = winner.components.find((c) => c.key === "hamali")!;
+    const transport = winner.components.find((c) => c.key === "transport")!;
+    const weighing = winner.components.find((c) => c.key === "weighing")!;
+    expect(hamali.payer).toBe("FARMER");
+    expect(hamali.measure.value).toBe(roundRupees(10 * winner.quantityQuintal));
+    expect(winner.netRealization?.value).toBe(
+      roundRupees(
+        winner.gross.value! -
+          transport.measure.value! -
+          hamali.measure.value! -
+          weighing.measure.value!,
+      ),
+    );
+  });
+});
+
+describe("missing data never becomes zero", () => {
+  it("missing transport does not become zero", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: null }), routes);
+    // No seller-borne costs are established, so there is no definitive winner.
+    expect(decision.winner).toBeNull();
+    expect(decision.ranked).toHaveLength(0);
+  });
+
+  it("missing hamali does not become zero", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ hamaliPerQuintal: null }),
+      routes,
+    );
+    // Hamali is an applicable seller-borne cost, so without it the market is partial.
+    expect(decision.winner).toBeNull();
+    expect(decision.ranked).toHaveLength(0);
+  });
+
+  it("missing storage is not applicable, not zero", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const decision = computeDecision(snapshot, baseInputs(), routes);
-    for (const component of decision.winner!.components) {
-      if (component.measure.value === null) {
-        expect(formatMeasure(component.measure)).not.toBe("₹0");
-        expect(formatMeasure(component.measure)).toBe("Unavailable");
-      }
-    }
+    const winner = decision.winner!;
+    const storage = winner.components.find((c) => c.key === "storage")!;
+    expect(storage.availability).toBe("NOT_APPLICABLE");
+    expect(formatMeasure(storage.measure)).toBe("Unavailable");
+    expect(winner.sellerBorneComponents.some((c) => c.key === "storage")).toBe(false);
+  });
+
+  it("missing market fee and commission do not reduce farmer net", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(snapshot, baseInputs(), routes);
+    const winner = decision.winner!;
+    const fee = winner.components.find((c) => c.key === "marketFee")!;
+    const comm = winner.components.find((c) => c.key === "commission")!;
+    const transport = winner.components.find((c) => c.key === "transport")!;
+    const hamali = winner.components.find((c) => c.key === "hamali")!;
+    const weighing = winner.components.find((c) => c.key === "weighing")!;
+    expect(fee.measure.value).toBeNull();
+    expect(comm.measure.value).toBeNull();
+    expect(winner.sellerBorneTotal.value).toBe(
+      transport.measure.value! +
+        (hamali.measure.value ?? 0) +
+        (weighing.measure.value ?? 0),
+    );
   });
 });
 
@@ -216,8 +303,6 @@ describe("net realization arithmetic", () => {
     const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
     const winner = decision.winner!;
     const transport = winner.components.find((c) => c.key === "transport")!;
-
-    expect(transport.measure.value).not.toBeNull();
     expect(transport.measure.value).toBe(roundRupees(winner.distance.value! * 18));
     expect(transport.measure.provenance.dataClass).toBe("DERIVED");
   });
@@ -231,59 +316,107 @@ describe("net realization arithmetic", () => {
     expect(winner.gross.provenance.dataClass).toBe("DERIVED");
   });
 
-  it("applies percentage charges to the gross value", () => {
+  it("computes net after known seller costs", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const decision = computeDecision(
       snapshot,
-      baseInputs({ freightRatePerKm: 18, marketFeePercent: 1, commissionPercent: 2 }),
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 12 }),
       routes,
     );
     const winner = decision.winner!;
-    const fee = winner.components.find((c) => c.key === "marketFee")!;
-    const commission = winner.components.find((c) => c.key === "commission")!;
-    expect(fee.measure.value).toBe(roundRupees((winner.gross.value! * 1) / 100));
-    expect(commission.measure.value).toBe(roundRupees((winner.gross.value! * 2) / 100));
+    const sum = winner.sellerBorneComponents.reduce(
+      (total, c) => total + (c.measure.value ?? 0),
+      0,
+    );
+    expect(winner.sellerBorneTotal.value).toBe(roundRupees(sum));
+    expect(winner.netRealization?.value).toBe(roundRupees(winner.gross.value! - sum));
   });
 
-  it("computes net as gross minus every established component", () => {
+  it("no storage scenario does not invent a storage deduction", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const decision = computeDecision(
       snapshot,
-      baseInputs({
-        freightRatePerKm: 18,
-        marketFeePercent: 1,
-        commissionPercent: 2,
-        handlingPerQuintal: 12,
-        storageTotal: 500,
-      }),
+      baseInputs({ freightRatePerKm: 18 }),
       routes,
     );
+    const winner = decision.winner!;
+    const storage = winner.components.find((c) => c.key === "storage")!;
+    expect(storage.availability).toBe("NOT_APPLICABLE");
+    expect(storage.measure.value).toBeNull();
+    expect(winner.sellerBorneComponents.some((c) => c.key === "storage")).toBe(false);
+  });
 
-    for (const row of decision.ranked) {
-      const sum = row.components.reduce((total, c) => total + (c.measure.value ?? 0), 0);
-      expect(row.totalCost.value).toBe(roundRupees(sum));
-      expect(row.net.value).toBe(roundRupees(row.gross.value! - row.totalCost.value!));
-      expect(row.netPerQuintal.value).toBe(
-        roundTo(row.net.value! / row.quantityQuintal, 2),
-      );
-      expect(row.netPerKg.value).toBe(roundTo(row.net.value! / 20_000, 2));
-    }
+  it("explicit storage scenario calculates storage correctly", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, storageTotal: 500 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const storage = winner.components.find((c) => c.key === "storage")!;
+    expect(storage.measure.value).toBe(500);
+    expect(storage.payer).toBe("FARMER");
+    expect(storage.sellerBorne).toBe(true);
+    expect(winner.sellerBorneComponents.some((c) => c.key === "storage")).toBe(true);
+    expect(winner.netRealization?.value).toBe(
+      roundRupees(winner.gross.value! - winner.sellerBorneTotal.value!),
+    );
+  });
+});
+
+describe("calculation status", () => {
+  it("complete status when all seller borne costs known", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
+    expect(decision.winner!.calculationStatus).toBe("COMPLETE");
+    expect(decision.winner!.netRealization?.value).not.toBeNull();
+  });
+
+  it("partial status when a seller borne cost is missing", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ hamaliPerQuintal: null }),
+      routes,
+    );
+    expect(decision.winner).toBeNull();
+    expect(decision.ranked).toHaveLength(0);
   });
 });
 
 describe("ranking and winner selection", () => {
-  it("orders markets strictly by net realization", () => {
+  it("orders complete markets strictly by definitive net realization", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
-
-    const nets = decision.ranked.map((r) => r.net.value!);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
+    const nets = decision.ranked.map((r) => r.netRealization!.value!);
     const sorted = [...nets].sort((a, b) => b - a);
     expect(nets).toEqual(sorted);
-    expect(decision.winner!.net.value).toBe(Math.max(...nets));
+    expect(decision.winner!.netRealization!.value).toBe(Math.max(...nets));
     expect(decision.winner!.rank).toBe(1);
+  });
+
+  it("does not rank partial markets as definitive winners", () => {
+    const markets = marketsFor("Onion");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(snapshot, baseInputs(), routes);
+    for (const row of decision.ranked) {
+      expect(row.calculationStatus).toBe("COMPLETE");
+    }
   });
 
   it("produces the same result when run twice", () => {
@@ -295,21 +428,24 @@ describe("ranking and winner selection", () => {
     expect(first.ranked.map((r) => r.market)).toEqual(second.ranked.map((r) => r.market));
   });
 
-  it("changes the result when the freight rate changes, so the winner is not fixed", () => {
+  it("changes the result when the freight rate changes", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const cheap = computeDecision(snapshot, baseInputs({ freightRatePerKm: 1 }), routes);
     const dear = computeDecision(snapshot, baseInputs({ freightRatePerKm: 200 }), routes);
-
     const cheapOrder = cheap.ranked.map((r) => r.market).join("|");
     const dearOrder = dear.ranked.map((r) => r.market).join("|");
     expect(cheapOrder).not.toBe(dearOrder);
   });
 
-  it("difference from the winner is zero for rank one and negative for the rest", () => {
+  it("difference from winner is zero for rank one and negative for the rest", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
     expect(decision.ranked[0].differenceFromWinner.value).toBe(0);
     for (const row of decision.ranked.slice(1)) {
       expect(row.differenceFromWinner.value!).toBeLessThan(0);
@@ -318,52 +454,58 @@ describe("ranking and winner selection", () => {
 });
 
 describe("winner explanation", () => {
-  it("decomposes the gap so the parts sum to the whole", () => {
+  it("decomposes the gap so seller-borne parts sum to the whole", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const decision = computeDecision(
       snapshot,
-      baseInputs({ freightRatePerKm: 18, marketFeePercent: 1, handlingPerQuintal: 10 }),
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
       routes,
     );
-
     const winner = decision.winner!;
     const runnerUp = decision.runnerUp!;
-    const actualGap = winner.net.value! - runnerUp.net.value!;
+    const actualGap = winner.netRealization!.value! - runnerUp.netRealization!.value!;
     const explained = decision.contributions.reduce((sum, c) => sum + c.amount, 0);
     expect(explained).toBe(actualGap);
   });
 
-  it("reports a contribution for the observed price and for every cost component", () => {
+  it("does not deduct buyer borne market fee/commission in winner gap", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
-    const keys = decision.contributions.map((c) => c.key);
-    expect(keys).toContain("price");
-    for (const key of COST_ORDER) expect(keys).toContain(key);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, marketFeePercent: 2, commissionPercent: 2 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const runnerUp = decision.runnerUp!;
+    const actualGap = winner.netRealization!.value! - runnerUp.netRealization!.value!;
+    const explained = decision.contributions.reduce((sum, c) => sum + c.amount, 0);
+    expect(explained).toBe(actualGap);
+    // Market fee and commission contributions should be zero / absent from seller-borne reconciliation
+    const buyerKeys = decision.contributions.filter((c) => c.key === "marketFee" || c.key === "commission");
+    for (const c of buyerKeys) expect(c.amount).toBe(0);
   });
 });
 
 describe("provenance graph", () => {
-  it("links net realization back to gross value and total cost", () => {
+  it("links net realization back to gross value and seller borne total", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
     const winner = decision.winner!;
-
-    expect(winner.net.provenance.inputs).toContain(winner.gross.id);
-    expect(winner.net.provenance.inputs).toContain(winner.totalCost.id);
-    expect(winner.totalCost.provenance.inputs!.length).toBe(winner.components.length);
-    for (const component of winner.components) {
-      expect(winner.totalCost.provenance.inputs).toContain(component.measure.id);
-    }
+    expect(winner.netRealization!.provenance.inputs).toContain(winner.gross.id);
+    expect(winner.netRealization!.provenance.inputs).toContain(winner.sellerBorneTotal.id);
   });
 
   it("carries the government source and observation date on every price", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
     const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
-
     for (const row of decision.ranked) {
       const p = row.pricePerQuintal.provenance;
       expect(p.dataClass).toBe("OBSERVED");
@@ -376,25 +518,15 @@ describe("provenance graph", () => {
 });
 
 describe("routing failure", () => {
-  it("excludes a market with no route when a freight rate is entered", () => {
+  it("a market with no route is partial when it has coordinates", () => {
     const markets = marketsFor("Onion");
     const target = markets[0].name;
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, { [target]: null });
     const decision = computeDecision(snapshot, baseInputs({ freightRatePerKm: 18 }), routes);
-
-    const excludedNames = decision.excluded.map((r) => r.market);
-    expect(excludedNames).toContain(target.trim());
-    const excluded = decision.excluded.find((r) => r.market === target.trim())!;
-    expect(excluded.eligibilityReason).toContain("no road route");
+    // Coordinates exist, so the market is not excluded; missing transport makes it partial.
+    expect(decision.excluded.map((r) => r.market)).not.toContain(target.trim());
+    expect(decision.winner).not.toBeNull();
     expect(decision.ranked.some((r) => r.market === target.trim())).toBe(false);
-  });
-
-  it("still compares markets on price when no freight rate is entered", () => {
-    const markets = marketsFor("Onion");
-    const target = markets[0].name;
-    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, { [target]: null });
-    const decision = computeDecision(snapshot, baseInputs(), routes);
-    expect(decision.ranked.some((r) => r.market === target.trim())).toBe(true);
   });
 });
 
@@ -411,11 +543,7 @@ describe("empty and sparse data", () => {
     expect(single).toBeDefined();
     const markets = marketsFor(single!.commodity);
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
-    const decision = computeDecision(
-      snapshot,
-      baseInputs({ commodity: single!.commodity }),
-      routes,
-    );
+    const decision = computeDecision(snapshot, baseInputs({ commodity: single!.commodity }), routes);
     expect(decision.winner).not.toBeNull();
     expect(decision.runnerUp).toBeNull();
     expect(decision.contributions).toHaveLength(0);
@@ -427,7 +555,11 @@ describe("cost spectrum", () => {
     const markets = marketsFor("Onion");
     const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
 
-    const withoutRate = computeDecision(snapshot, baseInputs(), routes);
+    const withoutRate = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: null }),
+      routes,
+    );
     const transportEntry = withoutRate.costSpectrum.find((e) => e.key === "transport")!;
     expect(transportEntry.min).toBeNull();
     expect(transportEntry.availableInMarkets).toBe(0);

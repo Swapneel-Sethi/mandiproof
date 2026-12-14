@@ -65,12 +65,16 @@ export function WinnerCard({ decision }: { decision: Decision }) {
             Net realization
           </p>
           <p className="tnum text-display-md text-white">
-            {winner.net.value === null ? "Unavailable" : formatInr(winner.net.value)}
+            {winner.netRealization?.value === null
+              ? "Not determinable"
+              : formatInr(winner.netRealization!.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
-            {winner.net.provenance.confidence === "low"
-              ? "Partial, see excluded costs"
-              : "Derived from observed price and known costs"}
+            {winner.calculationStatus === "COMPLETE"
+              ? "Derived from observed price and known seller costs"
+              : winner.calculationStatus === "PARTIAL"
+              ? "Partial – some seller costs are not established"
+              : "Insufficient data"}
           </p>
         </div>
         <div>
@@ -86,19 +90,17 @@ export function WinnerCard({ decision }: { decision: Decision }) {
         </div>
         <div>
           <p className="text-caption uppercase tracking-wider text-white/60">
-            Total cost
+            Total seller-borne cost
           </p>
           <p className="tnum text-display-md text-white">
-            {winner.totalCost.value === null
+            {winner.sellerBorneTotal.value === null
               ? "Unavailable"
-              : formatInr(winner.totalCost.value)}
+              : formatInr(winner.sellerBorneTotal.value)}
           </p>
           <p className="mt-1 text-caption text-white/70">
-            {winner.incomplete
-              ? `${winner.missingComponents.length} component${
-                  winner.missingComponents.length === 1 ? "" : "s"
-                } not established`
-              : "All components established"}
+            {winner.calculationStatus === "COMPLETE"
+              ? "All seller costs established"
+              : `${winner.missingSellerCosts.length} seller cost${winner.missingSellerCosts.length === 1 ? "" : "s"} not established`}
           </p>
         </div>
         <div>
@@ -124,11 +126,12 @@ export function WinnerCard({ decision }: { decision: Decision }) {
           <strong className="font-medium text-white">
             {formatInr(
               roundRupees(
-                (winner.net.value ?? 0) - (decision.runnerUp.net.value ?? 0),
+                (winner.netRealization?.value ?? 0) -
+                  (decision.runnerUp.netRealization?.value ?? 0),
               ),
             )}
           </strong>{" "}
-          on the same quantity and the same cost assumptions.
+          on the same quantity and the same seller-borne cost assumptions.
         </p>
       )}
     </section>
@@ -293,7 +296,7 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                       Winner
                     </span>
                   )}
-                  {row.incomplete && (
+                  {row.calculationStatus !== "COMPLETE" && (
                     <span className="ml-2 chip-unavailable">Partial</span>
                   )}
                   <span className="block text-micro text-muted">{row.district}</span>
@@ -313,15 +316,17 @@ export function ComparisonTable({ decision }: { decision: Decision }) {
                   {row.gross.value === null ? "Unavailable" : formatInr(row.gross.value)}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
-                  {row.totalCost.value === null
+                  {row.sellerBorneTotal.value === null
                     ? "Unavailable"
-                    : formatInr(row.totalCost.value)}
-                  {row.incomplete && (
+                    : formatInr(row.sellerBorneTotal.value)}
+                  {row.calculationStatus !== "COMPLETE" && (
                     <span className="block text-micro text-muted">partial</span>
                   )}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-ink">
-                  {row.net.value === null ? "Unavailable" : formatInr(row.net.value)}
+                  {row.netRealization?.value === null
+                    ? "Unavailable"
+                    : formatInr(row.netRealization!.value)}
                 </td>
                 <td className="tnum px-3 py-2.5 text-right text-body-md text-body">
                   {row.differenceFromWinner.value === null
@@ -454,12 +459,20 @@ export function WinnerEvidence({ winner }: { winner: MarketComparison }) {
           </div>
         ))}
         <div className="rounded-lg border border-hairline px-4 py-3">
-          <p className="text-caption uppercase tracking-wide text-muted">Total cost</p>
-          <MeasureValue measure={winner.totalCost} showCalculation />
+          <p className="text-caption uppercase tracking-wide text-muted">
+            Total seller-borne cost
+          </p>
+          <MeasureValue measure={winner.sellerBorneTotal} showCalculation />
         </div>
         <div className="rounded-lg border border-hairline px-4 py-3">
-          <p className="text-caption uppercase tracking-wide text-muted">Net realization</p>
-          <MeasureValue measure={winner.net} showCalculation />
+          <p className="text-caption uppercase tracking-wide text-muted">
+            Net realization
+          </p>
+          {winner.netRealization ? (
+            <MeasureValue measure={winner.netRealization} showCalculation />
+          ) : (
+            <p className="text-muted">Not determinable – seller costs incomplete</p>
+          )}
         </div>
       </div>
     </section>
@@ -582,16 +595,31 @@ export function AssumptionPanel({
           />
         </div>
         <div>
-          <label htmlFor="handling" className="field-label">
-            Handling (₹ per quintal)
+          <label htmlFor="hamali" className="field-label">
+            Hamali / handling (₹ per quintal)
           </label>
           <input
-            id="handling"
-            name="handling"
+            id="hamali"
+            name="hamali"
             type="number"
             min="0"
             step="1"
-            defaultValue={inputs.handlingPerQuintal ?? ""}
+            defaultValue={inputs.hamaliPerQuintal ?? ""}
+            placeholder="Not entered"
+            className="field"
+          />
+        </div>
+        <div>
+          <label htmlFor="weighing" className="field-label">
+            Weighing / measurement (₹ per quintal)
+          </label>
+          <input
+            id="weighing"
+            name="weighing"
+            type="number"
+            min="0"
+            step="1"
+            defaultValue={inputs.weighingPerQuintal ?? ""}
             placeholder="Not entered"
             className="field"
           />

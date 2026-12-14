@@ -115,10 +115,12 @@ export default async function DecisionPage({ searchParams }: PageProps) {
     variety: first(params.variety) ?? null,
     freightRatePerKm: numeric(params.rate),
     quotedFreightTotal: null,
+    hamaliPerQuintal: numeric(params.hamali),
+    weighingPerQuintal: numeric(params.weighing),
     marketFeePercent: numeric(params.fee),
     commissionPercent: numeric(params.comm),
-    handlingPerQuintal: numeric(params.handling),
     storageTotal: numeric(params.storage),
+    storageDays: null,
   };
 
   const provider = createRouteProvider();
@@ -138,7 +140,7 @@ export default async function DecisionPage({ searchParams }: PageProps) {
       marketsCompared: decision.ranked.length,
       marketsExcluded: decision.excluded.length,
       winner: decision.winner?.market ?? null,
-      winnerNet: decision.winner?.net.value ?? null,
+      winnerNet: decision.winner?.netRealization?.value ?? null,
       freightIncluded: inputs.freightRatePerKm !== null,
     }),
   );

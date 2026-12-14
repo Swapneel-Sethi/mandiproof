@@ -5,6 +5,14 @@
  * reaches it: the only inputs are government observations, OpenStreetMap routes and
  * values the farmer typed. Everything it emits is either derived from those inputs
  * or explicitly marked unavailable.
+ *
+ * Cost model (seller-side net realization):
+ *   Market fee and commission / ADT are BUYER borne under the Maharashtra APMC
+ *   framework. They are shown for transparency but are NEVER deducted from the
+ *   farmer's net realization.
+ *   Transport, hamali / handling, weighing / measurement and storage are FARMER
+ *   borne. Storage is NOT_APPLICABLE when the farmer sells immediately.
+ *   A missing farmer-borne cost is never treated as zero.
  */
 
 import {
@@ -12,15 +20,18 @@ import {
   formatDate,
   kgToQuintal,
   observed,
+  quintalToKg,
   roundRupees,
   roundTo,
   unavailable,
   userProvided,
 } from "./measures";
 import type {
+  CalculationStatus,
   Contribution,
   CostComponent,
   CostComponentKey,
+  CostPayer,
   CostSpectrumEntry,
   Decision,
   FarmerInputs,
@@ -33,18 +44,32 @@ import type {
 
 export const COST_LABELS: Record<CostComponentKey, string> = {
   transport: "Transport",
-  marketFee: "Market fee",
-  commission: "Commission",
-  handling: "Handling and loading",
+  hamali: "Hamali / handling / loading",
+  weighing: "Weighing / measurement",
   storage: "Storage",
+  marketFee: "Market fee",
+  commission: "Commission / ADT",
 };
+
+export const SELLER_BORNE_KEYS: CostComponentKey[] = [
+  "transport",
+  "hamali",
+  "weighing",
+  "storage",
+];
+
+export const BUYER_BORNE_KEYS: CostComponentKey[] = [
+  "marketFee",
+  "commission",
+];
 
 export const COST_ORDER: CostComponentKey[] = [
   "transport",
+  "hamali",
+  "weighing",
+  "storage",
   "marketFee",
   "commission",
-  "handling",
-  "storage",
 ];
 
 function normalise(value: string): string {
@@ -135,6 +160,22 @@ interface BuildArgs {
   distance: Measure;
 }
 
+function costComponent(
+  key: CostComponentKey,
+  label: string,
+  payer: CostPayer,
+  measure: Measure,
+): CostComponent {
+  return {
+    key,
+    label,
+    payer,
+    availability: measure.value === null ? "MISSING" : "KNOWN",
+    measure,
+    sellerBorne: payer === "FARMER" && measure.value !== null,
+  };
+}
+
 function buildComponents({
   obs,
   inputs,
@@ -142,37 +183,56 @@ function buildComponents({
   quantityQuintal,
   gross,
   distance,
-}: BuildArgs): CostComponent[] {
+}: BuildArgs): {
+  components: CostComponent[];
+  sellerBorneComponents: CostComponent[];
+  buyerBorneComponents: CostComponent[];
+  sellerBorneTotal: Measure;
+  netAfterKnownSellerCosts: Measure;
+  calculationStatus: CalculationStatus;
+  missingSellerCosts: string[];
+} {
   const components: CostComponent[] = [];
 
+  // --- Transport: FARMER borne. Always applicable when a route exists.
   let transport: Measure;
-  if (inputs.freightRatePerKm === null) {
+  const rate = userProvided({
+    label: "Freight rate",
+    value: inputs.freightRatePerKm ?? 0,
+    unit: "INR_PER_KM",
+    notes: "Rate entered by the farmer for this calculation.",
+    id: `rate:${obs.id}`,
+  });
+
+  if (inputs.freightRatePerKm === null && inputs.quotedFreightTotal === null) {
     transport = unavailable(
       "Transport",
       "INR",
-      "No freight rate entered. A rate is never assumed, because transport is usually the largest cost that changes the winning market.",
+      "No freight rate or quoted total was entered. Transport is never assumed.",
       `transport:${obs.id}`,
     );
   } else if (distance.value === null) {
     transport = unavailable(
       "Transport",
       "INR",
-      "Freight rate entered, but no road distance is available for this market.",
+      "Freight rate entered, but no road route is available for this market.",
       `transport:${obs.id}`,
     );
   } else {
-    const rate = userProvided({
-      label: "Freight rate",
-      value: inputs.freightRatePerKm,
-      unit: "INR_PER_KM",
-      notes: "Rate entered by the farmer for this calculation.",
-      id: `rate:${obs.id}`,
-    });
+    let transportValue: number;
+    let transportCalc: string;
+    if (inputs.quotedFreightTotal !== null) {
+      transportValue = roundRupees(inputs.quotedFreightTotal);
+      transportCalc = `Farmer quoted total: ₹${inputs.quotedFreightTotal}`;
+    } else {
+      transportValue = roundRupees(distance.value * inputs.freightRatePerKm!);
+      transportCalc = `${roundTo(distance.value, 1)} km x ₹${inputs.freightRatePerKm} per km`;
+    }
     transport = derived({
       label: "Transport",
-      value: roundRupees(distance.value * rate.value!),
+      value: transportValue,
       unit: "INR",
-      calculation: `${roundTo(distance.value, 1)} km x ₹${inputs.freightRatePerKm} per km`,
+      calculation: transportCalc,
       inputs: [distance.id, rate.id],
       sourceName: "OpenStreetMap route x farmer freight rate",
       sourceOrganization: "OSRM routing over OpenStreetMap, rate from farmer input",
@@ -180,94 +240,205 @@ function buildComponents({
       id: `transport:${obs.id}`,
     });
   }
-  components.push({ key: "transport", label: COST_LABELS.transport, measure: transport });
+  components.push(costComponent("transport", COST_LABELS.transport, "FARMER", transport));
 
-  components.push({
-    key: "marketFee",
-    label: COST_LABELS.marketFee,
-    measure:
-      inputs.marketFeePercent === null
-        ? unavailable(
-            COST_LABELS.marketFee,
-            "INR",
-            "No verified per market fee schedule is integrated for this APMC, so nothing is assumed.",
-            `marketFee:${obs.id}`,
-          )
-        : derived({
-            label: COST_LABELS.marketFee,
-            value: roundRupees((gross.value! * inputs.marketFeePercent) / 100),
-            unit: "INR",
-            calculation: `${inputs.marketFeePercent}% of gross sale value`,
-            inputs: [gross.id],
-            notes: "Percentage entered by the farmer, applied to the observed gross value.",
-            id: `marketFee:${obs.id}`,
-          }),
-  });
+  // --- Hamali / handling / loading: FARMER borne (Maharashtra APMC practice).
+  let hamali: Measure;
+  if (inputs.hamaliPerQuintal === null) {
+    hamali = unavailable(
+      "Hamali / handling / loading",
+      "INR",
+      "No verified hamali rate is integrated and none was entered by the farmer.",
+      `hamali:${obs.id}`,
+    );
+  } else {
+    hamali = derived({
+      label: "Hamali / handling / loading",
+      value: roundRupees(inputs.hamaliPerQuintal * quantityQuintal),
+      unit: "INR",
+      calculation: `₹${inputs.hamaliPerQuintal} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      inputs: [],
+      sourceName: "Farmer input",
+      sourceOrganization: "Entered in this session",
+      notes: "Hamali/handling charge per quintal borne by the farmer.",
+      id: `hamali:${obs.id}`,
+    });
+  }
+  components.push(costComponent("hamali", COST_LABELS.hamali, "FARMER", hamali));
 
-  components.push({
-    key: "commission",
-    label: COST_LABELS.commission,
-    measure:
-      inputs.commissionPercent === null
-        ? unavailable(
-            COST_LABELS.commission,
-            "INR",
-            "Commission rates vary by market and commodity, and no verified schedule is integrated, so nothing is assumed.",
-            `commission:${obs.id}`,
-          )
-        : derived({
-            label: COST_LABELS.commission,
-            value: roundRupees((gross.value! * inputs.commissionPercent) / 100),
-            unit: "INR",
-            calculation: `${inputs.commissionPercent}% of gross sale value`,
-            inputs: [gross.id],
-            notes: "Percentage entered by the farmer.",
-            id: `commission:${obs.id}`,
-          }),
-  });
+  // --- Weighing / measurement: FARMER borne (Maharashtra APMC practice).
+  let weighing: Measure;
+  if (inputs.weighingPerQuintal === null) {
+    weighing = unavailable(
+      "Weighing / measurement",
+      "INR",
+      "No verified weighing/measurement rate is integrated and none was entered by the farmer.",
+      `weighing:${obs.id}`,
+    );
+  } else {
+    weighing = derived({
+      label: "Weighing / measurement",
+      value: roundRupees(inputs.weighingPerQuintal * quantityQuintal),
+      unit: "INR",
+      calculation: `₹${inputs.weighingPerQuintal} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
+      inputs: [],
+      sourceName: "Farmer input",
+      sourceOrganization: "Entered in this session",
+      notes: "Weighing/measurement charge per quintal borne by the farmer.",
+      id: `weighing:${obs.id}`,
+    });
+  }
+  components.push(costComponent("weighing", COST_LABELS.weighing, "FARMER", weighing));
 
-  components.push({
-    key: "handling",
-    label: COST_LABELS.handling,
-    measure:
-      inputs.handlingPerQuintal === null
-        ? unavailable(
-            COST_LABELS.handling,
-            "INR",
-            "No verified handling tariff is integrated, so nothing is assumed.",
-            `handling:${obs.id}`,
-          )
-        : derived({
-            label: COST_LABELS.handling,
-            value: roundRupees(inputs.handlingPerQuintal * quantityQuintal),
-            unit: "INR",
-            calculation: `₹${inputs.handlingPerQuintal} per quintal x ${roundTo(quantityQuintal, 2)} quintal`,
-            notes: "Rate entered by the farmer.",
-            id: `handling:${obs.id}`,
-          }),
-  });
-
+  // --- Storage: FARMER borne, NOT_APPLICABLE when the farmer sells immediately.
+  let storage: Measure;
+  if (inputs.storageTotal === null) {
+    storage = unavailable(
+      "Storage",
+      "INR",
+      "The farmer did not elect to store. Storage is not applicable to an immediate sale.",
+      `storage:${obs.id}`,
+    );
+  } else {
+    storage = userProvided({
+      label: "Storage",
+      value: inputs.storageTotal,
+      unit: "INR",
+      notes: "Total storage cost entered by the farmer.",
+      id: `storage:${obs.id}`,
+    });
+  }
+  // Override availability: NOT_APPLICABLE when no storage elected.
+  const storageAvailability: "KNOWN" | "NOT_APPLICABLE" =
+    inputs.storageTotal === null ? "NOT_APPLICABLE" : "KNOWN";
   components.push({
     key: "storage",
     label: COST_LABELS.storage,
-    measure:
-      inputs.storageTotal === null
-        ? unavailable(
-            COST_LABELS.storage,
-            "INR",
-            "No verified storage tariff is integrated for this market, so nothing is assumed.",
-            `storage:${obs.id}`,
-          )
-        : userProvided({
-            label: COST_LABELS.storage,
-            value: inputs.storageTotal,
-            unit: "INR",
-            notes: "Total storage cost entered by the farmer.",
-            id: `storage:${obs.id}`,
-          }),
+    payer: "FARMER",
+    availability: storageAvailability,
+    measure: storage,
+    sellerBorne: storageAvailability === "KNOWN",
   });
 
-  return components;
+  // --- Market fee: BUYER borne. NOT deducted from farmer net.
+  let marketFee: Measure;
+  if (inputs.marketFeePercent === null) {
+    marketFee = unavailable(
+      "Market fee",
+      "INR",
+      "No market fee rate entered. Market fee is buyer borne under the APMC Act and is not deducted from farmer net.",
+      `marketFee:${obs.id}`,
+    );
+  } else {
+    marketFee = derived({
+      label: "Market fee",
+      value: roundRupees((gross.value! * inputs.marketFeePercent) / 100),
+      unit: "INR",
+      calculation: `${inputs.marketFeePercent}% of gross sale value`,
+      inputs: [gross.id],
+      notes: "Buyer borne under the APMC Act. Not deducted from farmer net realization.",
+      id: `marketFee:${obs.id}`,
+    });
+  }
+  components.push(costComponent("marketFee", COST_LABELS.marketFee, "BUYER", marketFee));
+
+  // --- Commission / ADT: BUYER borne. Cannot be collected from the farmer.
+  let commission: Measure;
+  if (inputs.commissionPercent === null) {
+    commission = unavailable(
+      "Commission / ADT",
+      "INR",
+      "No commission rate entered. Commission/ADT is buyer borne and cannot be collected from the farmer.",
+      `commission:${obs.id}`,
+    );
+  } else {
+    commission = derived({
+      label: "Commission / ADT",
+      value: roundRupees((gross.value! * inputs.commissionPercent) / 100),
+      unit: "INR",
+      calculation: `${inputs.commissionPercent}% of gross sale value`,
+      inputs: [gross.id],
+      notes: "Buyer borne. Cannot be collected from the farmer under Maharashtra APMC rules.",
+      id: `commission:${obs.id}`,
+    });
+  }
+  components.push(costComponent("commission", COST_LABELS.commission, "BUYER", commission));
+
+  const sellerBorneComponents = components.filter((c) => c.sellerBorne);
+  const buyerBorneComponents = components.filter((c) => c.payer === "BUYER");
+
+  const sellerBorneTotalValue = roundRupees(
+    sellerBorneComponents.reduce((sum, c) => sum + (c.measure.value ?? 0), 0),
+  );
+  const sellerBorneTotal = derived({
+    label: "Total seller-borne cost",
+    value: sellerBorneTotalValue,
+    unit: "INR",
+    calculation: `Sum of established farmer-borne costs: ${sellerBorneComponents
+      .map((c) => c.label)
+      .join(", ")}`,
+    inputs: sellerBorneComponents.map((c) => c.measure.id),
+    confidence: sellerBorneComponents.every((c) => c.measure.value !== null)
+      ? "high"
+      : "low",
+    id: `sellerBorneTotal:${obs.id}`,
+  });
+
+  const netAfterKnownValue = gross.value! - sellerBorneTotalValue;
+  const netAfterKnown = derived({
+    label: "Net after known seller costs",
+    value: roundRupees(netAfterKnownValue),
+    unit: "INR",
+    calculation: `Gross sale value ${roundRupees(gross.value!)} - seller-borne costs ${roundRupees(sellerBorneTotalValue)}`,
+    inputs: [gross.id, sellerBorneTotal.id],
+    confidence: missingSellerCosts(components).length > 0 ? "low" : "high",
+    notes:
+      "Provisional. Definitive net requires all seller-borne costs to be established.",
+    id: `netAfterKnown:${obs.id}`,
+  });
+
+  // A seller-borne component is "applicable" when it must be established for a
+  // definitive farmer net. Transport, hamali and weighing are always applicable.
+  // Storage is applicable only when the farmer elected to store.
+  const applicableSeller = components.filter(
+    (c) =>
+      c.payer === "FARMER" &&
+      (c.key !== "storage" || c.availability !== "NOT_APPLICABLE"),
+  );
+  const missingApplicable = applicableSeller.filter((c) => c.availability === "MISSING");
+
+  let calculationStatus: CalculationStatus;
+  if (gross.value === null) {
+    calculationStatus = "INSUFFICIENT_DATA";
+  } else if (missingApplicable.length > 0) {
+    calculationStatus = "PARTIAL";
+  } else {
+    calculationStatus = "COMPLETE";
+  }
+
+  const netRealization =
+    calculationStatus === "COMPLETE" ? netAfterKnown : null;
+
+  return {
+    components,
+    sellerBorneComponents,
+    buyerBorneComponents,
+    sellerBorneTotal,
+    netAfterKnownSellerCosts: netAfterKnown,
+    calculationStatus,
+    missingSellerCosts: missingApplicable.map((c) => c.label),
+  };
+}
+
+function missingSellerCosts(components: CostComponent[]): string[] {
+  return components
+    .filter(
+      (c) =>
+        c.payer === "FARMER" &&
+        (c.key !== "storage" || c.availability !== "NOT_APPLICABLE") &&
+        c.availability === "MISSING",
+    )
+    .map((c) => c.label);
 }
 
 export function computeDecision(
@@ -277,7 +448,8 @@ export function computeDecision(
 ): Decision {
   const quantityQuintal = kgToQuintal(inputs.quantityKg);
   const candidates = selectCandidates(snapshot, inputs.commodity, inputs.variety);
-  const rankedPool: MarketComparison[] = [];
+  const completePool: MarketComparison[] = [];
+  const partialPool: MarketComparison[] = [];
   const excluded: MarketComparison[] = [];
 
   for (const obs of candidates) {
@@ -302,7 +474,15 @@ export function computeDecision(
     });
 
     const distance = distanceMeasure(obs, routes, inputs.originLabel);
-    const components = buildComponents({
+    const {
+      components,
+      sellerBorneComponents,
+      buyerBorneComponents,
+      sellerBorneTotal,
+      netAfterKnownSellerCosts,
+      calculationStatus,
+      missingSellerCosts: missing,
+    } = buildComponents({
       obs,
       snapshot,
       inputs,
@@ -312,68 +492,8 @@ export function computeDecision(
       distance,
     });
 
-    const missing = components.filter((c) => c.measure.value === null).map((c) => c.key);
-    const knownTotal = components.reduce((sum, c) => sum + (c.measure.value ?? 0), 0);
-
-    const totalCost = derived({
-      label: "Total cost",
-      value: roundRupees(knownTotal),
-      unit: "INR",
-      calculation:
-        missing.length > 0
-          ? `Sum of the ${components.length - missing.length} of ${components.length} cost components that could be established. Excluded: ${missing
-              .map((k) => COST_LABELS[k])
-              .join(", ")}.`
-          : `Sum of all ${components.length} cost components.`,
-      inputs: components.map((c) => c.measure.id),
-      confidence: missing.length > 0 ? "low" : "high",
-      notes:
-        missing.length > 0
-          ? "This total is partial. Components that could not be established are listed, not estimated."
-          : undefined,
-      id: `totalCost:${obs.id}`,
-    });
-
-    const netValue = gross.value! - totalCost.value!;
-    const net = derived({
-      label: "Net realization",
-      value: roundRupees(netValue),
-      unit: "INR",
-      calculation: `Gross sale value ${roundRupees(gross.value!)} - total cost ${roundRupees(totalCost.value!)}`,
-      inputs: [gross.id, totalCost.id],
-      confidence: missing.length > 0 ? "low" : "high",
-      notes:
-        missing.length > 0
-          ? `Partial: excludes ${missing.map((k) => COST_LABELS[k]).join(", ")}.`
-          : undefined,
-      id: `net:${obs.id}`,
-    });
-
-    const netPerKg = derived({
-      label: "Net per kg",
-      value: roundTo(netValue / inputs.quantityKg, 2),
-      unit: "INR_PER_KG",
-      calculation: `${roundRupees(netValue)} / ${inputs.quantityKg} kg`,
-      inputs: [net.id],
-      confidence: missing.length > 0 ? "low" : "high",
-      id: `netPerKg:${obs.id}`,
-    });
-
-    const netPerQuintal = derived({
-      label: "Net per quintal",
-      value: roundTo(netValue / quantityQuintal, 2),
-      unit: "INR_PER_QUINTAL",
-      calculation: `${roundRupees(netValue)} / ${roundTo(quantityQuintal, 2)} quintal`,
-      inputs: [net.id],
-      confidence: missing.length > 0 ? "low" : "high",
-      id: `netPerQuintal:${obs.id}`,
-    });
-
-    const transportMissing = inputs.freightRatePerKm !== null && distance.value === null;
-    const eligible = !transportMissing;
-    const eligibilityReason = transportMissing
-      ? "A freight rate was entered but no road route to this market could be computed, so net realization cannot be compared."
-      : undefined;
+    const netRealization =
+      calculationStatus === "COMPLETE" ? netAfterKnownSellerCosts : null;
 
     const comparison: MarketComparison = {
       market: obs.market.trim(),
@@ -385,27 +505,67 @@ export function computeDecision(
       quantityQuintal,
       gross,
       components,
-      totalCost,
-      net,
-      netPerKg,
-      netPerQuintal,
-      incomplete: missing.length > 0,
-      missingComponents: missing,
-      eligible,
-      eligibilityReason,
+      sellerBorneComponents,
+      buyerBorneComponents,
+      sellerBorneTotal,
+      netAfterKnownSellerCosts,
+      netRealization,
+      netPerKg:
+        netRealization !== null && netRealization.value !== null
+          ? derived({
+              label: "Net per kg",
+              value: roundTo(netRealization.value / inputs.quantityKg, 2),
+              unit: "INR_PER_KG",
+              calculation: `${roundRupees(netRealization.value)} / ${inputs.quantityKg} kg`,
+              inputs: [netRealization.id],
+              confidence: calculationStatus === "COMPLETE" ? "high" : "low",
+              id: `netPerKg:${obs.id}`,
+            })
+          : unavailable(
+              "Net per kg",
+              "INR_PER_KG",
+              "Net realization not determinable.",
+              `netPerKg:${obs.id}`,
+            ),
+      netPerQuintal:
+        netRealization !== null && netRealization.value !== null
+          ? derived({
+              label: "Net per quintal",
+              value: roundTo(netRealization.value / quantityQuintal, 2),
+              unit: "INR_PER_QUINTAL",
+              calculation: `${roundRupees(netRealization.value)} / ${roundTo(
+                quantityQuintal,
+                2,
+              )} quintal`,
+              inputs: [netRealization.id],
+              confidence: calculationStatus === "COMPLETE" ? "high" : "low",
+              id: `netPerQuintal:${obs.id}`,
+            })
+          : unavailable(
+              "Net per quintal",
+              "INR_PER_QUINTAL",
+              "Net realization not determinable.",
+              `netPerQuintal:${obs.id}`,
+            ),
+      calculationStatus,
+      missingSellerCosts: missing,
+      eligible: true,
       varietyComparable: inputs.variety === null || normalise(obs.variety) === normalise(inputs.variety),
       rank: null,
       differenceFromWinner: unavailable("Difference from winner", "INR", "Ranking not yet applied."),
     };
 
-    if (eligible) rankedPool.push(comparison);
-    else excluded.push(comparison);
+    if (calculationStatus === "COMPLETE") {
+      completePool.push(comparison);
+    } else {
+      partialPool.push(comparison);
+    }
   }
 
-  // Ranking is purely by computed net realization. Ties break on shorter distance,
-  // then market name, so the order is reproducible from the data alone.
-  rankedPool.sort((a, b) => {
-    const netDiff = (b.net.value ?? 0) - (a.net.value ?? 0);
+  // Ranking is purely by computed definitive net realization. Only COMPLETE markets
+  // can be ranked. Ties break on shorter distance, then market name.
+  completePool.sort((a, b) => {
+    const netDiff = (b.netRealization!.value ?? 0) - (a.netRealization!.value ?? 0);
     if (netDiff !== 0) return netDiff;
     const aDist = a.distance.value ?? Number.POSITIVE_INFINITY;
     const bDist = b.distance.value ?? Number.POSITIVE_INFINITY;
@@ -413,39 +573,48 @@ export function computeDecision(
     return a.market.localeCompare(b.market);
   });
 
-  const winner = rankedPool[0] ?? null;
-  const runnerUp = rankedPool[1] ?? null;
+  const winner = completePool[0] ?? null;
+  const runnerUp = completePool[1] ?? null;
 
-  rankedPool.forEach((row, index) => {
+  completePool.forEach((row, index) => {
     row.rank = index + 1;
     row.differenceFromWinner = derived({
       label: "Difference from winner",
-      value: roundRupees((row.net.value ?? 0) - (winner!.net.value ?? 0)),
+      value: roundRupees((row.netRealization!.value ?? 0) - (winner!.netRealization!.value ?? 0)),
       unit: "INR",
-      calculation: `${row.market} net ${roundRupees(row.net.value ?? 0)} - ${winner!.market} net ${roundRupees(
-        winner!.net.value ?? 0,
+      calculation: `${row.market} net ${roundRupees(row.netRealization!.value ?? 0)} - ${winner!.market} net ${roundRupees(
+        winner!.netRealization!.value ?? 0,
       )}`,
-      inputs: [row.net.id, winner!.net.id],
+      inputs: [row.netRealization!.id, winner!.netRealization!.id],
       id: `difference:${row.observation.id}`,
     });
   });
 
+  // Partial markets are provisionally ordered by net after known seller costs so the
+  // farmer can see the direction, but they carry no definitive rank.
+  partialPool.sort((a, b) => {
+    const netDiff =
+      (b.netAfterKnownSellerCosts.value ?? 0) - (a.netAfterKnownSellerCosts.value ?? 0);
+    if (netDiff !== 0) return netDiff;
+    return a.market.localeCompare(b.market);
+  });
+
   const contributions = winner && runnerUp ? buildContributions(winner, runnerUp) : [];
-  const costSpectrum = buildCostSpectrum(rankedPool);
-  const grossSpread = buildGrossSpread(rankedPool);
+  const costSpectrum = buildCostSpectrum([...completePool, ...partialPool]);
+  const grossSpread = buildGrossSpread([...completePool, ...partialPool]);
 
   return {
     inputs,
     winner,
     runnerUp,
-    ranked: rankedPool,
+    ranked: completePool,
     excluded,
     contributions,
     costSpectrum,
     grossSpread,
     rankingBasis:
-      "Markets are ordered by net realization, which is observed gross sale value minus every cost component that could be established. Ties break on the shorter road distance, then on market name. No weight is applied and no result is overridden.",
-    caveats: buildCaveats(snapshot, inputs, rankedPool, excluded),
+      "Markets are ranked by definitive farmer net realization: observed gross sale value minus every established seller-borne cost (transport, hamali, weighing and storage when applicable). Market fee and commission / ADT are buyer borne and are not deducted. Only markets with complete seller-side cost data can be ranked. Ties break on the shorter road distance, then on market name. No weight is applied and no result is overridden.",
+    caveats: buildCaveats(snapshot, inputs, completePool, partialPool, excluded),
     snapshot: {
       observationDates: snapshot.observationDates,
       retrievedAt: snapshot.retrieval.retrievedAt,
@@ -475,8 +644,19 @@ function emptyComparison(
     id: `gross:${obs.id}`,
   });
   const distance = distanceMeasure(obs, routes, inputs.originLabel);
-  const totalCost = unavailable("Total cost", "INR", reason, `totalCost:${obs.id}`);
-  const net = unavailable("Net realization", "INR", reason, `net:${obs.id}`);
+  const netRealization = unavailable(
+    "Net realization",
+    "INR",
+    reason,
+    `net:${obs.id}`,
+  );
+  const netAfterKnown = unavailable(
+    "Net after known seller costs",
+    "INR",
+    reason,
+    `netAfterKnown:${obs.id}`,
+  );
+  const sellerBorneTotal = unavailable("Total seller-borne cost", "INR", reason, `sellerBorneTotal:${obs.id}`);
 
   return {
     market: obs.market.trim(),
@@ -495,12 +675,15 @@ function emptyComparison(
     quantityQuintal,
     gross,
     components: [],
-    totalCost,
-    net,
+    sellerBorneComponents: [],
+    buyerBorneComponents: [],
+    sellerBorneTotal,
+    netAfterKnownSellerCosts: netAfterKnown,
+    netRealization: null,
     netPerKg: unavailable("Net per kg", "INR_PER_KG", reason, `netPerKg:${obs.id}`),
     netPerQuintal: unavailable("Net per quintal", "INR_PER_QUINTAL", reason, `netPerQuintal:${obs.id}`),
-    incomplete: true,
-    missingComponents: COST_ORDER,
+    calculationStatus: "INSUFFICIENT_DATA",
+    missingSellerCosts: SELLER_BORNE_KEYS.map((k) => COST_LABELS[k]),
     eligible: false,
     eligibilityReason: reason,
     varietyComparable: true,
@@ -525,9 +708,11 @@ function buildContributions(winner: MarketComparison, other: MarketComparison): 
     )} INR per quintal on ${roundTo(qty, 2)} quintal.`,
   });
 
-  for (const key of COST_ORDER) {
-    const a = winner.components.find((c) => c.key === key);
-    const b = other.components.find((c) => c.key === key);
+  // Cost difference only reconciles seller-borne costs. Buyer borne charges are
+  // excluded because they do not affect farmer net.
+  for (const key of SELLER_BORNE_KEYS) {
+    const a = winner.sellerBorneComponents.find((c) => c.key === key);
+    const b = other.sellerBorneComponents.find((c) => c.key === key);
     if (!a || !b) continue;
     if (a.measure.value === null || b.measure.value === null) {
       contributions.push({
@@ -555,8 +740,15 @@ function buildContributions(winner: MarketComparison, other: MarketComparison): 
 function buildCostSpectrum(rows: MarketComparison[]): CostSpectrumEntry[] {
   const entries: CostSpectrumEntry[] = [];
 
-  const consider = (key: CostComponentKey | "total", label: string, get: (r: MarketComparison) => number | null) => {
+  const consider = (
+    key: CostComponentKey,
+    label: string,
+    payer: CostPayer,
+    get: (r: MarketComparison) => number | null,
+    applicable: (r: MarketComparison) => boolean,
+  ) => {
     const available = rows
+      .filter(applicable)
       .map((row) => ({ market: row.market, value: get(row) }))
       .filter((x): x is { market: string; value: number } => x.value !== null);
     if (available.length === 0) {
@@ -587,14 +779,25 @@ function buildCostSpectrum(rows: MarketComparison[]): CostSpectrumEntry[] {
     });
   };
 
-  for (const key of COST_ORDER) {
-    consider(key, COST_LABELS[key], (row) => {
-      const component = row.components.find((c) => c.key === key);
-      return component?.measure.value ?? null;
-    });
-  }
-  consider("total", "Total cost", (row) => row.totalCost.value);
+  // Seller-borne components: spectrum over markets where the cost is applicable.
+  consider("transport", COST_LABELS.transport, "FARMER", (r) => {
+    const c = r.components.find((c) => c.key === "transport");
+    return c?.measure.value ?? null;
+  }, (r) => true);
+  consider("hamali", COST_LABELS.hamali, "FARMER", (r) => {
+    const c = r.components.find((c) => c.key === "hamali");
+    return c?.measure.value ?? null;
+  }, (r) => true);
+  consider("weighing", COST_LABELS.weighing, "FARMER", (r) => {
+    const c = r.components.find((c) => c.key === "weighing");
+    return c?.measure.value ?? null;
+  }, (r) => true);
+  consider("storage", COST_LABELS.storage, "FARMER", (r) => {
+    const c = r.components.find((c) => c.key === "storage");
+    return c?.measure.value ?? null;
+  }, (r) => r.components.find((c) => c.key === "storage")?.availability === "KNOWN");
 
+  // Buyer borne components are NOT part of farmer net cost; omit from cost spectrum.
   return entries;
 }
 
@@ -614,21 +817,29 @@ function buildGrossSpread(rows: MarketComparison[]) {
 function buildCaveats(
   snapshot: Snapshot,
   inputs: FarmerInputs,
-  ranked: MarketComparison[],
+  complete: MarketComparison[],
+  partial: MarketComparison[],
   excluded: MarketComparison[],
 ): string[] {
   const caveats: string[] = [];
 
-  if (inputs.freightRatePerKm === null) {
+  if (inputs.freightRatePerKm === null && inputs.quotedFreightTotal === null) {
     caveats.push(
-      "Transport is excluded because no freight rate was entered. Net realization here is gross value minus known charges only, so a distant high price market may look better than it really is.",
+      "Transport is not established because no freight rate or quoted total was entered. Net realization is therefore partial for every market.",
     );
   }
 
-  const partial = ranked.filter((r) => r.incomplete);
   if (partial.length > 0) {
     caveats.push(
-      `${partial.length} of ${ranked.length} compared markets are missing at least one cost component. The missing components are listed per market and were not estimated.`,
+      `${partial.length} market${partial.length === 1 ? "" : "s"} have incomplete seller-side cost data. Their net realization is provisional and they cannot be the definitive winner. Missing: ${[
+        ...new Set(partial.flatMap((r) => r.missingSellerCosts)),
+      ].join(", ")}.`,
+    );
+  }
+
+  if (complete.length === 0 && partial.length > 0) {
+    caveats.push(
+      "No market has complete seller-side cost data, so no definitive net winner can be shown. The highest observed price is shown separately and is not a net recommendation.",
     );
   }
 
@@ -646,7 +857,9 @@ function buildCaveats(
     );
   }
 
-  const districtPrecision = ranked.filter((r) => r.location.locationPrecision === "district");
+  const districtPrecision = complete
+    .concat(partial)
+    .filter((r) => r.location.locationPrecision === "district");
   if (districtPrecision.length > 0) {
     caveats.push(
       `${districtPrecision.length} market location${districtPrecision.length === 1 ? " is" : "s are"} resolved only to district precision, so the road distance to ${districtPrecision
@@ -656,7 +869,9 @@ function buildCaveats(
     );
   }
 
-  const varieties = new Set(ranked.map((r) => r.observation.variety).filter(Boolean));
+  const varieties = new Set(
+    [...complete, ...partial].map((r) => r.observation.variety).filter(Boolean),
+  );
   if (varieties.size > 1 && inputs.variety === null) {
     caveats.push(
       `Markets reported more than one variety (${[...varieties].join(", ")}). Price differences between varieties are real quality differences, not market advantage. Select a variety to compare like with like.`,

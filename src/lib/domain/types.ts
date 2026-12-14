@@ -22,6 +22,47 @@ export const DATA_CLASS_LABEL: Record<DataClass, string> = {
   UNAVAILABLE: "Unavailable",
 };
 
+/**
+ * Who economically bears a cost. This determines whether the amount is deducted
+ * from the farmer's net realization. Buyer borne charges are shown for
+ * transparency but never subtracted from farmer proceeds by default.
+ */
+export type CostPayer = "FARMER" | "BUYER" | "SHARED" | "CONDITIONAL" | "UNKNOWN";
+
+export const PAYER_LABEL: Record<CostPayer, string> = {
+  FARMER: "Farmer borne",
+  BUYER: "Buyer borne",
+  SHARED: "Shared",
+  CONDITIONAL: "Conditional",
+  UNKNOWN: "Not established",
+};
+
+/**
+ * Whether a cost component has an established value, is missing, or does not
+ * apply to this scenario (for example storage when the farmer sells immediately).
+ * NOT_APPLICABLE is distinct from UNAVAILABLE and from ₹0.
+ */
+export type CostAvailability = "KNOWN" | "MISSING" | "NOT_APPLICABLE";
+
+export const AVAILABILITY_LABEL: Record<CostAvailability, string> = {
+  KNOWN: "Established",
+  MISSING: "Not established",
+  NOT_APPLICABLE: "Not applicable",
+};
+
+/**
+ * Whether a definitive farmer net realization can be determined.
+ * PARTIAL markets are compared provisionally but are never presented as the
+ * definitive net winner.
+ */
+export type CalculationStatus = "COMPLETE" | "PARTIAL" | "INSUFFICIENT_DATA";
+
+export const STATUS_LABEL: Record<CalculationStatus, string> = {
+  COMPLETE: "Complete",
+  PARTIAL: "Partial",
+  INSUFFICIENT_DATA: "Insufficient data",
+};
+
 export interface Provenance {
   dataClass: DataClass;
   sourceName: string;
@@ -153,10 +194,18 @@ export interface FarmerInputs {
   freightRatePerKm: number | null;
   /** Farmer's actual quoted total freight, which outranks any per km rate. */
   quotedFreightTotal: number | null;
+  /** Hamali / handling / loading charge per quintal, borne by the farmer. */
+  hamaliPerQuintal: number | null;
+  /** Weighing / measurement charge per quintal, borne by the farmer. */
+  weighingPerQuintal: number | null;
+  /** Market fee percent. Borne by the buyer under the APMC Act; not deducted from farmer net. */
   marketFeePercent: number | null;
+  /** Commission / ADT percent. Borne by the buyer; cannot be collected from the farmer. */
   commissionPercent: number | null;
-  handlingPerQuintal: number | null;
+  /** Total storage cost. Storage only applies when the farmer explicitly stores. */
   storageTotal: number | null;
+  /** Number of storage days. Storage is NOT_APPLICABLE when the farmer sells immediately. */
+  storageDays: number | null;
 }
 
 export interface RouteResult {
@@ -169,15 +218,27 @@ export type RouteTable = Record<string, RouteResult>;
 
 export type CostComponentKey =
   | "transport"
+  | "hamali"
+  | "weighing"
+  | "storage"
   | "marketFee"
-  | "commission"
-  | "handling"
-  | "storage";
+  | "commission";
 
 export interface CostComponent {
   key: CostComponentKey;
   label: string;
+  /**
+   * Who economically bears this cost. Determines whether it reduces farmer net.
+   */
+  payer: CostPayer;
+  /**
+   * KNOWN when a verified or user value exists. MISSING when no defensible value
+   * exists. NOT_APPLICABLE when the component does not apply to this scenario.
+   */
+  availability: CostAvailability;
   measure: Measure;
+  /** Derived at build time: true only when this is a known farmer-borne cost. */
+  sellerBorne: boolean;
 }
 
 export interface MarketComparison {
@@ -189,14 +250,24 @@ export interface MarketComparison {
   pricePerQuintal: Measure;
   quantityQuintal: number;
   gross: Measure;
+  /** All cost components with their payer and availability. */
   components: CostComponent[];
-  totalCost: Measure;
-  net: Measure;
+  /** Farmer-borne components that are established. */
+  sellerBorneComponents: CostComponent[];
+  /** Buyer-borne components shown for transparency, never deducted from farmer net. */
+  buyerBorneComponents: CostComponent[];
+  /** Sum of established farmer-borne costs. */
+  sellerBorneTotal: Measure;
+  /** Provisional net after known seller-borne costs: gross − sellerBorneTotal. */
+  netAfterKnownSellerCosts: Measure;
+  /** Definitive farmer net realization. Null unless calculationStatus is COMPLETE. */
+  netRealization: Measure | null;
   netPerKg: Measure;
   netPerQuintal: Measure;
-  /** True when at least one real cost component could not be established. */
-  incomplete: boolean;
-  missingComponents: CostComponentKey[];
+  /** Whether a definitive farmer net can be determined. */
+  calculationStatus: CalculationStatus;
+  /** Names of farmer-borne components that are missing but applicable. */
+  missingSellerCosts: string[];
   eligible: boolean;
   eligibilityReason?: string;
   varietyComparable: boolean;

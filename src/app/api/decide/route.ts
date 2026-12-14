@@ -75,10 +75,12 @@ export async function GET(request: Request) {
     variety: url.searchParams.get("variety"),
     freightRatePerKm: numericParam("rate"),
     quotedFreightTotal: null,
+    hamaliPerQuintal: numericParam("hamali"),
+    weighingPerQuintal: numericParam("weighing"),
     marketFeePercent: numericParam("fee"),
     commissionPercent: numericParam("comm"),
-    handlingPerQuintal: numericParam("handling"),
     storageTotal: numericParam("storage"),
+    storageDays: null,
   };
 
   const routes = await createRouteProvider().routeMany({
