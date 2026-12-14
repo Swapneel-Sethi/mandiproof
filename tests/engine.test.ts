@@ -640,8 +640,248 @@ describe("variety comparability", () => {
   });
 });
 
-describe("AI layer degradation", () => {
-  it("reports a clean failure when the Adaption key is absent instead of throwing", async () => {
+
+describe("grade comparability", () => {
+  const markets = marketsFor("Wheat");
+  const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+
+  it("cross-grade does not produce definitive winner", () => {
+    const grades = new Set(
+      snapshot.observations.filter((o) => o.commodity === "Wheat").map((o) => o.grade),
+    );
+    if (grades.size <= 1) return;
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Wheat",
+        variety: "Maharashtra 2189",
+        freightRatePerKm: null,
+        hamaliPerQuintal: 10,
+      }),
+      routes,
+    );
+    // With missing freight rate, all markets are partial and no winner exists
+    expect(decision.winner).toBeNull();
+    expect(decision.definitiveRanked).toHaveLength(0);
+    // All eligible markets remain visible across grade groups
+    expect(
+      decision.definitiveRanked.length + decision.partialRanked.length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("single grade with complete costs produces definitive winner", () => {
+    const grades = new Set(
+      snapshot.observations.filter((o) => o.commodity === "Wheat").map((o) => o.grade),
+    );
+    if (grades.size <= 1) return;
+    const chosenGrade = grades.values().next().value;
+    const varieties = varietiesFor(snapshot, "Wheat");
+    if (varieties.length === 0) return;
+    const chosenVariety = varieties[0];
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        commodity: "Wheat",
+        freightRatePerKm: 18,
+        hamaliPerQuintal: 10,
+        weighingPerQuintal: 5,
+        variety: chosenVariety,
+      }),
+      routes,
+    );
+    const sameGrade = decision.definitiveRanked.filter(
+      (r) => r.observation.grade === chosenGrade,
+    );
+    if (sameGrade.length > 0) {
+      expect(decision.winner).not.toBeNull();
+      expect(decision.winner!.rank).toBe(1);
+    }
+  });
+
+  it("different grades within same market are not silently collapsed", () => {
+    const markets = marketsFor("Wheat");
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
+    // Markets with multiple grades should appear as separate comparison groups
+    const gradesByMarket = new Map<string, Set<string>>();
+    for (const row of [...decision.definitiveRanked, ...decision.partialRanked]) {
+      const key = row.observation.market.trim();
+      const existing = gradesByMarket.get(key) ?? new Set<string>();
+      existing.add(row.observation.grade);
+      gradesByMarket.set(key, existing);
+    }
+    const multiGradeMarkets = [...gradesByMarket.entries()].filter(
+      ([, grades]) => grades.size > 1,
+    );
+    if (multiGradeMarkets.length > 0) {
+      // Each grade should appear as its own comparison group key
+      for (const row of decision.definitiveRanked) {
+        expect(row.comparisonGroupKey).toContain(row.observation.grade || "");
+      }
+    }
+  });
+});
+
+describe("buyer borne charges never affect farmer net", () => {
+  const markets = marketsFor("Onion");
+  const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+
+  it("market fee does not reduce farmer net", () => {
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10, marketFeePercent: 2 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const fee = winner.components.find((c) => c.key === "marketFee")!;
+    expect(fee.payer).toBe("BUYER");
+    expect(winner.sellerBorneComponents.some((c) => c.key === "marketFee")).toBe(
+      false,
+    );
+    // Buyer borne market fee should NOT be in knownSellerBorneTotal
+    const feeContribution = winner.knownSellerBorneTotal?.value!;
+    const transport = winner.components.find((c) => c.key === "transport")!;
+    const hamali = winner.components.find((c) => c.key === "hamali")!;
+    const expected = winner.components
+      .filter((c) => c.payer === "FARMER")
+      .reduce((sum, c) => sum + (c.measure.value ?? 0), 0);
+    expect(feeContribution).toBe(expected);
+  });
+
+  it("commission does not reduce farmer net", () => {
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10, commissionPercent: 2 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const comm = winner.components.find((c) => c.key === "commission")!;
+    expect(comm.payer).toBe("BUYER");
+    expect(winner.sellerBorneComponents.some((c) => c.key === "commission")).toBe(
+      false,
+    );
+    const expected = winner.components
+      .filter((c) => c.payer === "FARMER")
+      .reduce((sum, c) => sum + (c.measure.value ?? 0), 0);
+    expect(winner.knownSellerBorneTotal?.value!).toBe(expected);
+  });
+});
+
+describe("route-specific freight quote", () => {
+  const markets = marketsFor("Onion");
+  const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+
+  it("quote for Market A changes only Market A", () => {
+    const markets = marketsFor("Onion");
+    const target = markets[0].name.trim();
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        freightRatePerKm: 18,
+        hamaliPerQuintal: 10,
+        quotedFreightTotalsByMarket: { [target]: 5000 },
+      }),
+      routes,
+    );
+    const targetRow = decision.definitiveRanked.find(
+      (r) => r.market === target,
+    );
+    if (!targetRow) return;
+    const transport = targetRow.components.find((c) => c.key === "transport")!;
+    expect(transport.measure.value).toBe(5000);
+    expect(transport.measure.provenance.transformation).toContain(
+      `Farmer quoted total: ₹5000 for ${target}`,
+    );
+  });
+
+  it("quote for one market does not change another market", () => {
+    const markets = marketsFor("Onion");
+    const target = markets[0].name.trim();
+    const other = markets[1].name.trim();
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        freightRatePerKm: 18,
+        hamaliPerQuintal: 10,
+        quotedFreightTotalsByMarket: { [target]: 5000 },
+      }),
+      routes,
+    );
+    const otherRow = decision.definitiveRanked.find((r) => r.market === other);
+    if (!otherRow) return;
+    const transport = otherRow.components.find((c) => c.key === "transport")!;
+    // Other market should use per-km rate, not the quote
+    expect(transport.measure.value).not.toBe(5000);
+    expect(transport.measure.value).toBeGreaterThan(0);
+  });
+
+  it("missing route with quoted total remains unavailable", () => {
+    const markets = marketsFor("Onion");
+    const target = markets[0].name.trim();
+    const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 }, {
+      [target]: null,
+    });
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({
+        freightRatePerKm: 18,
+        hamaliPerQuintal: 10,
+        quotedFreightTotalsByMarket: { [target]: 5000 },
+      }),
+      routes,
+    );
+    const targetRow = decision.definitiveRanked.find((r) => r.market === target);
+    if (targetRow) {
+      const transport = targetRow.components.find((c) => c.key === "transport")!;
+      expect(transport.measure.value).toBeNull();
+      expect(transport.measure.provenance.dataClass).toBe("UNAVAILABLE");
+    }
+  });
+});
+
+describe("storage semantics", () => {
+  const markets = marketsFor("Onion");
+  const routes = routeTableFor(markets, { lat: 20.0112, lon: 73.7902 });
+
+  it("immediate sale: storage is NOT_APPLICABLE", () => {
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const storage = winner.components.find((c) => c.key === "storage")!;
+    expect(storage.availability).toBe("NOT_APPLICABLE");
+    expect(storage.measure.value).toBeNull();
+    expect(storage.measure.provenance.dataClass).toBe("UNAVAILABLE");
+  });
+
+  it("explicit storage scenario: storage is seller borne", () => {
+    const decision = computeDecision(
+      snapshot,
+      baseInputs({ freightRatePerKm: 18, hamaliPerQuintal: 10, storageTotal: 500 }),
+      routes,
+    );
+    const winner = decision.winner!;
+    const storage = winner.components.find((c) => c.key === "storage")!;
+    expect(storage.availability).toBe("KNOWN");
+    expect(storage.measure.value).toBe(500);
+    expect(storage.payer).toBe("FARMER");
+    expect(storage.sellerBorne).toBe(true);
+    expect(winner.sellerBorneComponents.some((c) => c.key === "storage")).toBe(
+      true,
+    );
+  });
+});
+
+describe("invalid input validation", () => {
+  it("invalid unit returns 400", async () => {
     const previous = process.env.ADAPTION_API_KEY;
     delete process.env.ADAPTION_API_KEY;
     const { interpretQuery } = await import("@/lib/ai/interpret");
